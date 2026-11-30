@@ -177,6 +177,13 @@ const CSS = `
   footer .wrap{padding-top:1.4rem;padding-bottom:1.4rem;display:flex;
     justify-content:space-between;gap:1rem;flex-wrap:wrap;font-size:.92rem}
 
+  /* legal / policy prose */
+  .legal{max-width:760px}
+  .legal h3{font-size:1.08rem;margin:1.6rem 0 .3rem}
+  .legal p{margin:.4rem 0}
+  .legal ul{margin:.4rem 0;padding-left:1.25rem}
+  .legal li{margin:.25rem 0}
+
   @media (max-width:640px){
     .hero{padding:2.2rem 0 1.4rem}
     .card{padding:1.2rem}
@@ -210,13 +217,76 @@ function layout({ title, user, body }) {
   <main><div class="wrap">${body}</div></main>
   <footer><div class="wrap">
     <span>FormLever · Form endpoints for any website.</span>
+    <span><a href="/pricing">Pricing</a> · <a href="/terms">Terms</a> ·
+      <a href="/privacy">Privacy</a> · <a href="/refund">Refund</a></span>
     <span>No backend. No fuss. Just submissions that arrive.</span>
   </div></footer>
 </body>
 </html>`;
 }
 
-function landingPage({ demoKey, origin }) {
+// --- Paddle upgrade UI -------------------------------------------------------
+// `paddle` is null until checkout is configured via env (see paddle.js), in
+// which case it is { clientToken, env, priceMonthly, priceYearly }. When it
+// is null the buttons honestly render a "being set up" state; no fake
+// checkout is ever shown.
+
+function paddleScript(paddle, user) {
+  if (!paddle) return '';
+  const cfg = JSON.stringify({
+    token: paddle.clientToken,
+    env: paddle.env,
+    email: user ? user.email : null,
+    userId: user ? String(user.id) : null,
+  }).replaceAll('<', '\\u003c');
+  return `<script src="https://cdn.paddle.com/paddle/paddle.js"></script>
+<script>
+(function () {
+  var cfg = ${cfg};
+  if (cfg.env === 'sandbox') Paddle.Environment.set('sandbox');
+  Paddle.Initialize({ token: cfg.token });
+  document.querySelectorAll('[data-paddle-price]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      // Checkout needs an account to attach the subscription to; anonymous
+      // visitors sign up first and upgrade from their dashboard.
+      if (!cfg.email || !cfg.userId) { window.location = '/register'; return; }
+      Paddle.Checkout.open({
+        items: [{ priceId: btn.getAttribute('data-paddle-price'), quantity: 1 }],
+        customer: { email: cfg.email },
+        customData: { user_id: cfg.userId }
+      });
+    });
+  });
+})();
+</script>`;
+}
+
+function upgradeButtons({ user, paddle }) {
+  if (!paddle) {
+    return `<div style="margin-top:1.2rem">
+      <button class="btn" type="button" disabled style="opacity:.6;cursor:not-allowed">Upgrade to Pro</button>
+      <p class="hint" style="margin-top:.5rem">Pro checkout is being set up. Paid plans
+        launch shortly; everything on the Free plan works today.</p>
+    </div>`;
+  }
+  const buttons = [];
+  if (paddle.priceMonthly) {
+    buttons.push(
+      `<button class="btn" type="button" data-paddle-price="${esc(paddle.priceMonthly)}">Upgrade to Pro · $10/mo</button>`
+    );
+  }
+  if (paddle.priceYearly) {
+    buttons.push(
+      `<button class="btn ghost" type="button" data-paddle-price="${esc(paddle.priceYearly)}">Pro Yearly · $96/yr</button>`
+    );
+  }
+  const hint = user
+    ? ''
+    : `<p class="hint" style="flex-basis:100%;margin:0">Create your free account first; checkout opens right after, or upgrade any time from your dashboard.</p>`;
+  return `<div style="margin-top:1.2rem;display:flex;gap:.6rem;flex-wrap:wrap">${buttons.join('')}${hint}</div>`;
+}
+
+function landingPage({ demoKey, origin, user = null, paddle = null }) {
   const body = `
   <section class="hero">
     <span class="badge">Free to start · No credit card · 2-minute setup</span>
@@ -264,9 +334,10 @@ function landingPage({ demoKey, origin }) {
       <div class="price">$10<span> / month</span></div>
       <p class="muted small" style="margin:.2rem 0 0">or $96 / year</p>
       <ul><li>5,000 submissions / month</li><li>WhatsApp + Telegram delivery</li><li>File uploads</li><li>Auto-reply</li><li>No "Powered by FormLever" badge</li></ul>
-      <a class="btn" href="/register" style="margin-top:1.2rem">Go Pro</a></div>
-  </section>`;
-  return layout({ title: 'Form endpoints for any website', user: null, body });
+      ${upgradeButtons({ user, paddle })}</div>
+  </section>
+  ${paddleScript(paddle, user)}`;
+  return layout({ title: 'Form endpoints for any website', user, body });
 }
 
 function authPage({ title, action, error, submitLabel, altText, altHref, altLabel }) {
@@ -284,7 +355,7 @@ function authPage({ title, action, error, submitLabel, altText, altHref, altLabe
   return layout({ title, user: null, body });
 }
 
-function dashboardPage({ user, forms, origin, flash, planInfo }) {
+function dashboardPage({ user, forms, origin, flash, planInfo, paddle = null }) {
   const rows = forms
     .map(
       (f) => `<tr>
@@ -302,6 +373,26 @@ function dashboardPage({ user, forms, origin, flash, planInfo }) {
     )
     .join('');
   const usagePct = planInfo ? Math.min(100, Math.round((planInfo.used / planInfo.limit) * 100)) : 0;
+  const planCard = planInfo
+    ? planInfo.plan === 'pro'
+      ? `<div class="card" style="margin-bottom:1.6rem">
+           <h3 style="font-size:1.2rem">You are on Pro 🎉</h3>
+           <p class="muted" style="margin:0">5,000 submissions a month, WhatsApp + Telegram
+             delivery, and no "Powered by FormLever" badge on your thank-you pages.</p>
+           ${
+             planInfo.subscriptionStatus
+               ? `<p class="muted small" style="margin:.6rem 0 0">Paddle subscription status:
+                    <strong>${esc(planInfo.subscriptionStatus)}</strong></p>`
+               : ''
+           }
+         </div>`
+      : `<div class="card" style="margin-bottom:1.6rem">
+           <h3 style="font-size:1.2rem">Need more than 250 submissions a month?</h3>
+           <p class="muted" style="margin:0">Pro gives you 5,000 submissions a month, WhatsApp +
+             Telegram delivery, and removes the "Powered by FormLever" badge.</p>
+           ${upgradeButtons({ user, paddle })}
+         </div>`
+    : '';
   const body = `
   ${flash ? `<div class="banner ok">${esc(flash)}</div>` : ''}
   <div class="page-head">
@@ -317,6 +408,7 @@ function dashboardPage({ user, forms, origin, flash, planInfo }) {
         : ''
     }
   </div>
+  ${planCard}
   ${
     forms.length
       ? `<div class="table-scroll"><table>
@@ -335,7 +427,8 @@ function dashboardPage({ user, forms, origin, flash, planInfo }) {
       <button class="btn" type="submit" style="margin-top:1rem">Create form and get my key</button>
     </form>
   </div>
-  <p class="muted small" style="margin-top:1.4rem">Endpoint format: <code>${esc(origin)}/submit/&lt;access_key&gt;</code></p>`;
+  <p class="muted small" style="margin-top:1.4rem">Endpoint format: <code>${esc(origin)}/submit/&lt;access_key&gt;</code></p>
+  ${paddleScript(paddle, user)}`;
   return layout({ title: 'Dashboard', user, body });
 }
 
@@ -469,10 +562,237 @@ function messagePage({ title, message, user = null }) {
   return layout({ title, user, body });
 }
 
+// --- pricing + legal / policy pages -----------------------------------------
+// Public pages linked from the shared footer (Paddle's seller verification
+// requires them to exist and be reachable from the website).
+
+function pricingPage({ user = null, paddle = null }) {
+  const body = `
+  <h2 style="font-size:1.9rem;letter-spacing:-.02em;margin-top:.6rem">Pricing</h2>
+  <p class="muted" style="margin-top:-.3rem">Start free. Upgrade only when your forms get busy.
+     Prices are in USD and paid plans are billed through Paddle.</p>
+  <section class="pricing">
+    <div class="card plan"><h3>Free</h3><div class="price">$0</div>
+      <ul><li>250 submissions / month</li><li>Email delivery</li><li>Dashboard included</li></ul>
+      <a class="btn ghost" href="/register" style="margin-top:1.2rem">Start free</a></div>
+    <div class="card plan featured"><span class="tag">MOST POPULAR</span><h3>Pro</h3>
+      <div class="price">$10<span> / month</span></div>
+      <p class="muted small" style="margin:.2rem 0 0">or $96 / year</p>
+      <ul><li>5,000 submissions / month</li><li>WhatsApp + Telegram delivery</li><li>File uploads</li><li>Auto-reply</li><li>No "Powered by FormLever" badge</li></ul>
+      ${upgradeButtons({ user, paddle })}</div>
+  </section>
+  <p class="muted small">Paid plans are billed in advance and renew until cancelled. You can cancel
+     at any time; see the <a href="/refund">Refund Policy</a> for how refunds work.</p>
+  ${paddleScript(paddle, user)}`;
+  return layout({ title: 'Pricing', user, body });
+}
+
+// Renders a plain policy page: a heading, an optional intro line, then
+// sections of <h3> + paragraphs. Paragraph strings are trusted static
+// content written in this file (they may contain links and lists); nothing
+// user-supplied ever reaches them.
+function legalPage({ title, user = null, intro, sections }) {
+  const sectionsHtml = sections
+    .map(
+      (s) =>
+        `<h3>${esc(s.heading)}</h3>${s.paragraphs.map((p) => `<p>${p}</p>`).join('')}`
+    )
+    .join('');
+  const body = `
+  <div class="legal">
+    <h2 style="font-size:1.9rem;letter-spacing:-.02em;margin-top:.6rem">${esc(title)}</h2>
+    ${intro ? `<p class="muted">${esc(intro)}</p>` : ''}
+    ${sectionsHtml}
+  </div>`;
+  return layout({ title, user, body });
+}
+
+const CONTACT_EMAIL = 'microsolution747@gmail.com';
+const contactLine = `Email us at <a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a>.`;
+
+function termsPage({ user = null } = {}) {
+  return legalPage({
+    title: 'Terms of Service',
+    user,
+    intro: 'Effective 30 November 2026',
+    sections: [
+      {
+        heading: 'What FormLever is',
+        paragraphs: [
+          'FormLever is a form-backend service run by Abdul Sami, a sole trader based in Mirpur, Pakistan. You point an HTML form on your website at a FormLever endpoint; we receive the submissions, store them in your dashboard, and deliver them to you by email and, on the Pro plan, by WhatsApp and Telegram.',
+        ],
+      },
+      {
+        heading: 'Your account',
+        paragraphs: [
+          'You need an account to create forms. Register with a valid email address and keep your password to yourself. You are responsible for everything that happens under your account, including the forms you create and the settings you choose.',
+        ],
+      },
+      {
+        heading: 'Acceptable use',
+        paragraphs: [
+          'Do not use FormLever to send spam, to collect or store illegal content, to run phishing or malware, or to abuse the submission endpoints, for example by flooding them or by submitting data you have no right to collect. We may suspend or close accounts that break these rules.',
+        ],
+      },
+      {
+        heading: 'Plans, limits and fair use',
+        paragraphs: [
+          'The Free plan includes 250 submissions per month and the Pro plan includes 5,000. Limits are counted across all of your forms and reset each calendar month; submissions over the limit are rejected and are not stored. If your usage threatens the service for other customers, we may apply fair-use limits, and we will talk to you first wherever we reasonably can.',
+        ],
+      },
+      {
+        heading: 'Paid plans and billing',
+        paragraphs: [
+          'Pro is billed in advance through Paddle, which acts as the merchant of record for all purchases: Paddle handles your payment, any applicable taxes, and your invoice. Subscriptions renew automatically until cancelled. You can cancel at any time, and Pro stays active until the end of the period you have already paid for. Refunds are covered by our <a href="/refund">Refund Policy</a>.',
+        ],
+      },
+      {
+        heading: 'The service, as is',
+        paragraphs: [
+          'We work hard to keep FormLever available, fast and secure, and we will make reasonable efforts to keep it running. The service is provided "as is" without warranties of any kind. We do not guarantee that it will be uninterrupted or error-free, and deliveries by email, WhatsApp and Telegram depend on third-party networks that are outside our control.',
+        ],
+      },
+      {
+        heading: 'Liability',
+        paragraphs: [
+          'To the fullest extent allowed by law, our total liability for anything arising from your use of FormLever is limited to the amount you paid for the service in the twelve months before the claim. We are not liable for indirect losses, such as lost profits or lost business.',
+        ],
+      },
+      {
+        heading: 'Your forms and your visitors',
+        paragraphs: [
+          'You are responsible for the forms you create and for the data your visitors submit through them, including having a lawful basis to collect it and telling your visitors how it is handled. Our <a href="/privacy">Privacy Policy</a> explains what we do with data on our side.',
+        ],
+      },
+      {
+        heading: 'Changes to these terms',
+        paragraphs: [
+          'We may update these terms from time to time. The current version always lives on this page, and material changes will be announced here or by email. Continuing to use FormLever after a change takes effect means you accept the updated terms.',
+        ],
+      },
+      {
+        heading: 'Contact',
+        paragraphs: [`Questions about these terms? ${contactLine}`],
+      },
+    ],
+  });
+}
+
+function privacyPage({ user = null } = {}) {
+  return legalPage({
+    title: 'Privacy Policy',
+    user,
+    intro: 'Effective 30 November 2026',
+    sections: [
+      {
+        heading: 'Who we are',
+        paragraphs: [
+          `FormLever is run by Abdul Sami, a sole trader based in Mirpur, Pakistan. This policy explains what data the service holds and what we do with it. ${contactLine}`,
+        ],
+      },
+      {
+        heading: 'Data we collect',
+        paragraphs: [
+          `<ul>
+             <li><strong>Account data:</strong> your email address and a hashed version of your password. Passwords are never stored in plain text.</li>
+             <li><strong>Your forms:</strong> the form names, destination email addresses and delivery settings you configure.</li>
+             <li><strong>Submissions:</strong> the contents of submissions sent to your forms, including any uploaded files. We process and store these on behalf of the form owner so they can be viewed in the dashboard and delivered.</li>
+             <li><strong>Delivery logs:</strong> a record of whether each delivery (email, WhatsApp, Telegram) was sent or failed, plus billing events we receive from Paddle.</li>
+           </ul>`,
+        ],
+      },
+      {
+        heading: 'How we use data',
+        paragraphs: [
+          'We use this data only to operate the service: running your account, delivering your submissions to you by email, WhatsApp and Telegram, enforcing plan limits, and keeping the service secure. We do not sell personal data, and we never use submission contents for advertising.',
+        ],
+      },
+      {
+        heading: 'Cookies',
+        paragraphs: [
+          'FormLever uses only the cookies needed to keep you logged in to your account. There are no advertising or third-party tracking cookies.',
+        ],
+      },
+      {
+        heading: 'Service providers',
+        paragraphs: [
+          'We rely on a small number of providers to run FormLever: the website is hosted on Vercel, our database is hosted on Neon, payments are handled by Paddle as our merchant of record, and email is sent via Resend when configured. WhatsApp deliveries pass through WhatsApp and Telegram deliveries through Telegram. Each provider processes data only as needed to provide its part of the service.',
+        ],
+      },
+      {
+        heading: 'If you put a FormLever form on your website',
+        paragraphs: [
+          'You are responsible for your respondents\u2019 data: for having a lawful basis to collect it, and for your own privacy notice to the people who fill in your forms. We process submissions only on your behalf, as described above.',
+        ],
+      },
+      {
+        heading: 'Your choices and deletion',
+        paragraphs: [
+          `You can ask us to delete your account and the data attached to it, including your forms, submissions and uploaded files, at any time by emailing ${CONTACT_EMAIL}. We will complete deletion requests within a reasonable time, except where we must keep a record for legal or billing reasons.`,
+        ],
+      },
+      {
+        heading: 'Changes and contact',
+        paragraphs: [
+          `We may update this policy from time to time; the current version always lives on this page. Questions about privacy? ${contactLine}`,
+        ],
+      },
+    ],
+  });
+}
+
+function refundPage({ user = null } = {}) {
+  return legalPage({
+    title: 'Refund Policy',
+    user,
+    intro: 'Effective 30 November 2026',
+    sections: [
+      {
+        heading: 'How billing works',
+        paragraphs: [
+          'FormLever Pro is a subscription billed in advance, monthly or yearly, through Paddle, our merchant of record. Paddle charges your payment method and handles any applicable taxes and your invoice.',
+        ],
+      },
+      {
+        heading: 'Cancelling',
+        paragraphs: [
+          'You can cancel at any time. Your Pro plan stays active until the end of the period you have already paid for, and you will not be charged again after you cancel.',
+        ],
+      },
+      {
+        heading: 'Refunds on your first purchase',
+        paragraphs: [
+          `If Pro is not for you, email us within 14 days of your first purchase and we will refund it in full. ${contactLine}`,
+        ],
+      },
+      {
+        heading: 'Refunds on renewals',
+        paragraphs: [
+          'If a renewal charge goes through and you did not use the service during the new period, email us within 7 days of the renewal and we will refund that renewal.',
+        ],
+      },
+      {
+        heading: 'How refunds are paid',
+        paragraphs: [
+          'All refunds are issued through Paddle back to the original payment method. How long the money takes to arrive depends on your bank or card provider.',
+        ],
+      },
+      {
+        heading: 'Contact',
+        paragraphs: [`To request a refund or ask about billing, ${contactLine.charAt(0).toLowerCase() + contactLine.slice(1)}`],
+      },
+    ],
+  });
+}
+
 module.exports = {
   esc,
   layout,
   landingPage,
+  pricingPage,
+  termsPage,
+  privacyPage,
+  refundPage,
   authPage,
   dashboardPage,
   formPage,

@@ -21,19 +21,19 @@ function verifyPassword(password, stored) {
   }
 }
 
-function createSession(userId) {
+async function createSession(userId) {
   const token = crypto.randomBytes(32).toString('hex');
-  db.insertSession.run(token, userId, db.now());
+  await db.insertSession(token, userId, db.now());
   return token;
 }
 
-function userFromRequest(req) {
+async function userFromRequest(req) {
   const cookie = req.headers.cookie || '';
   const match = cookie.match(/(?:^|;\s*)sid=([a-f0-9]{64})/);
   if (!match) return null;
-  const session = db.findSession.get(match[1]);
+  const session = await db.findSession(match[1]);
   if (!session) return null;
-  return db.findUserById.get(session.user_id) || null;
+  return (await db.findUserById(session.user_id)) || null;
 }
 
 function sessionCookie(token) {

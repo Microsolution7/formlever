@@ -1,14 +1,19 @@
-// FormLever request handler (v2). Node.js standard library only (sqlite +
-// crypto; the HTTP server itself lives in server.js / the Vercel runtime).
-// This module is the single source of request-handling logic: server.js uses
-// it for local / Render-style hosting and api/index.js re-exports it for
-// Vercel.
+// FormLever request handler (v3). Node.js standard library only (sqlite +
+// crypto + fetch; the HTTP server itself lives in server.js / the Vercel
+// runtime). This module is the single source of request-handling logic:
+// server.js uses it for local / Render-style hosting and api/index.js
+// re-exports it for Vercel.
+//
+// v3 changes: the data layer (db.js) is async with a hosted Turso backend
+// option, so all db calls are awaited; Paddle payments are wired in
+// (checkout buttons + /webhooks/paddle), env-gated via paddle.js.
 const fs = require('node:fs');
 const nodePath = require('node:path');
 const crypto = require('node:crypto');
 const db = require('./db');
 const auth = require('./auth');
 const views = require('./views');
+const paddle = require('./paddle');
 const { deliverSubmission, deliverAutoReply, DEFAULT_AUTOREPLY_MESSAGE } = require('./mailer');
 const { deliverWhatsApp } = require('./whatsapp');
 const { deliverTelegram } = require('./telegram');
@@ -35,8 +40,17 @@ const planLimit = (plan) => (plan === 'pro' ? PRO_LIMIT : FREE_LIMIT);
 
 const UPLOADS_DIR = nodePath.join(db.DATA_DIR, 'uploads');
 
-// Seed the demo account/form used by the landing page demo.
-const demoForm = db.seedDemo(auth.hashPassword);
+// Database boot (schema creation + demo seed) is async: with the Turso
+// backend it is a series of HTTP calls. The first request waits for it and
+// every later request reuses the same promise, so cold starts stay cheap.
+let demoForm = null;
+const ready = db.init(auth.hashPassword).then((form) => {
+  demoForm = form;
+  return form;
+});
+// If boot fails before any request arrives, do not crash the process with an
+// unhandled rejection; the first request still surfaces it via `await ready`.
+ready.catch(() => {});
 
 // --- tiny helpers -----------------------------------------------------------
 
@@ -97,8 +111,8 @@ function originOf(req) {
   return `http://${req.headers.host || `localhost:${PORT}`}`;
 }
 
-function requireUser(req, res) {
-  const user = auth.userFromRequest(req);
+async function requireUser(req, res) {
+  const user = await auth.userFromRequest(req);
   if (!user) {
     redirect(res, '/login');
     return null;
@@ -132,9 +146,57 @@ async function handle(req, res) {
   const path = url.pathname;
   const method = req.method;
 
+  await ready;
+
+  // --- Paddle webhook (raw body, signature-verified; see paddle.js) ---
+  if (method === 'POST' && path === '/webhooks/paddle') {
+    if (!paddle.webhookConfigured()) {
+      return sendJson(res, 503, { success: false, error: 'Paddle webhook is not configured' });
+    }
+    const raw = (await readBody(req, MAX_BODY)).toString('utf8');
+    if (!paddle.verifyWebhookSignature(raw, req.headers['paddle-signature'])) {
+      return sendJson(res, 401, { success: false, error: 'Invalid signature' });
+    }
+    let event;
+    try {
+      event = JSON.parse(raw);
+    } catch {
+      return sendJson(res, 400, { success: false, error: 'Invalid JSON' });
+    }
+    await paddle.applyWebhookEvent(event);
+    return sendJson(res, 200, { success: true });
+  }
+
   // Landing page (renders the live demo form with the demo access key).
   if (method === 'GET' && path === '/') {
-    return send(res, 200, views.landingPage({ demoKey: demoForm.access_key, origin: originOf(req) }));
+    const currentUser = await auth.userFromRequest(req);
+    return send(res, 200, views.landingPage({
+      demoKey: demoForm.access_key,
+      origin: originOf(req),
+      user: currentUser,
+      paddle: paddle.checkoutForClient(),
+    }));
+  }
+
+  // --- public pricing + policy pages (linked from the footer) ---
+  if (method === 'GET' && path === '/pricing') {
+    const currentUser = await auth.userFromRequest(req);
+    return send(res, 200, views.pricingPage({
+      user: currentUser,
+      paddle: paddle.checkoutForClient(),
+    }));
+  }
+  if (method === 'GET' && path === '/terms') {
+    const currentUser = await auth.userFromRequest(req);
+    return send(res, 200, views.termsPage({ user: currentUser }));
+  }
+  if (method === 'GET' && path === '/privacy') {
+    const currentUser = await auth.userFromRequest(req);
+    return send(res, 200, views.privacyPage({ user: currentUser }));
+  }
+  if (method === 'GET' && path === '/refund') {
+    const currentUser = await auth.userFromRequest(req);
+    return send(res, 200, views.refundPage({ user: currentUser }));
   }
 
   // --- auth ---
@@ -153,11 +215,11 @@ async function handle(req, res) {
     if (!email.includes('@') || password.length < 8) {
       return send(res, 400, registerView('Enter a valid email and a password of at least 8 characters.'));
     }
-    if (db.findUserByEmail.get(email)) {
+    if (await db.findUserByEmail(email)) {
       return send(res, 400, registerView('That email is already registered. Try logging in instead.'));
     }
-    const info = db.insertUser.run(email, auth.hashPassword(password), db.now());
-    const token = auth.createSession(info.lastInsertRowid);
+    const userId = await db.insertUser(email, auth.hashPassword(password), db.now());
+    const token = await auth.createSession(userId);
     return redirect(res, '/dashboard', { 'Set-Cookie': auth.sessionCookie(token) });
   }
   if (method === 'GET' && path === '/login') {
@@ -166,39 +228,46 @@ async function handle(req, res) {
   if (method === 'POST' && path === '/login') {
     const fields = parseFields(req, await readTextBody(req));
     const email = (fields.email || '').trim().toLowerCase();
-    const user = db.findUserByEmail.get(email);
+    const user = await db.findUserByEmail(email);
     if (!user || !auth.verifyPassword(fields.password || '', user.password_hash)) {
       return send(res, 401, loginView('Email or password is incorrect. Please try again.'));
     }
-    const token = auth.createSession(user.id);
+    const token = await auth.createSession(user.id);
     return redirect(res, '/dashboard', { 'Set-Cookie': auth.sessionCookie(token) });
   }
   if (method === 'POST' && path === '/logout') {
     const cookie = req.headers.cookie || '';
     const match = cookie.match(/(?:^|;\s*)sid=([a-f0-9]{64})/);
-    if (match) db.deleteSession.run(match[1]);
+    if (match) await db.deleteSession(match[1]);
     return redirect(res, '/', { 'Set-Cookie': auth.clearSessionCookie() });
   }
 
   // --- dashboard ---
   if (method === 'GET' && path === '/dashboard') {
-    const user = requireUser(req, res);
+    const user = await requireUser(req, res);
     if (!user) return;
-    const forms = db.listFormsByUser.all(user.id).map((f) => ({
-      ...f,
-      submission_count: db.countSubmissionsForForm.get(f.id).n,
-    }));
+    const formRows = await db.listFormsByUser(user.id);
+    const forms = await Promise.all(
+      formRows.map(async (f) => ({
+        ...f,
+        submission_count: await db.countSubmissionsForForm(f.id),
+      }))
+    );
     const plan = user.plan === 'pro' ? 'pro' : 'free';
     const planInfo = {
       plan,
       limit: planLimit(plan),
-      used: db.countSubmissionsForUserThisMonth.get(user.id).n,
+      used: await db.countSubmissionsForUserThisMonth(user.id),
+      subscriptionStatus: user.paddle_subscription_status || null,
     };
     const flash = url.searchParams.get('deleted') ? 'Form deleted. Its submissions were removed too.' : null;
-    return send(res, 200, views.dashboardPage({ user, forms, origin: originOf(req), flash, planInfo }));
+    return send(res, 200, views.dashboardPage({
+      user, forms, origin: originOf(req), flash, planInfo,
+      paddle: paddle.checkoutForClient(),
+    }));
   }
   if (method === 'POST' && path === '/forms') {
-    const user = requireUser(req, res);
+    const user = await requireUser(req, res);
     if (!user) return;
     const fields = parseFields(req, await readTextBody(req));
     const name = (fields.name || '').trim();
@@ -206,19 +275,19 @@ async function handle(req, res) {
     if (!name || !destEmail.includes('@')) {
       return send(res, 400, views.messagePage({ title: 'Missing details', message: 'Give the form a name and a valid destination email.', user }));
     }
-    const info = db.insertForm.run(user.id, name, destEmail, db.newAccessKey(), db.now());
-    return redirect(res, `/forms/${info.lastInsertRowid}?created=1`);
+    const formId = await db.insertForm(user.id, name, destEmail, db.newAccessKey(), db.now());
+    return redirect(res, `/forms/${formId}?created=1`);
   }
 
   const formPageMatch = path.match(/^\/forms\/(\d+)$/);
   if (method === 'GET' && formPageMatch) {
-    const user = requireUser(req, res);
+    const user = await requireUser(req, res);
     if (!user) return;
-    const form = db.findFormById.get(Number(formPageMatch[1]));
+    const form = await db.findFormById(Number(formPageMatch[1]));
     if (!form || form.user_id !== user.id) {
       return send(res, 404, views.messagePage({ title: 'Not found', message: 'That form does not exist.', user }));
     }
-    const submissions = db.listSubmissionsByForm.all(form.id);
+    const submissions = await db.listSubmissionsByForm(form.id);
     const flash = url.searchParams.get('created')
       ? 'Your form is live. Paste the snippet below into your website and submissions will start arriving here.'
       : null;
@@ -231,9 +300,9 @@ async function handle(req, res) {
 
   const formSettingsMatch = path.match(/^\/forms\/(\d+)\/settings$/);
   if (method === 'POST' && formSettingsMatch) {
-    const user = requireUser(req, res);
+    const user = await requireUser(req, res);
     if (!user) return;
-    const form = db.findFormById.get(Number(formSettingsMatch[1]));
+    const form = await db.findFormById(Number(formSettingsMatch[1]));
     if (!form || form.user_id !== user.id) {
       return send(res, 404, views.messagePage({ title: 'Not found', message: 'That form does not exist.', user }));
     }
@@ -242,7 +311,7 @@ async function handle(req, res) {
     if (!destEmail.includes('@')) {
       return send(res, 400, views.messagePage({ title: 'Missing details', message: 'A valid destination email is required.', user }));
     }
-    db.updateFormSettings.run(
+    await db.updateFormSettings(
       destEmail,
       (fields.whatsapp_number || '').trim() || null,
       (fields.telegram_chat_id || '').trim() || null,
@@ -256,14 +325,14 @@ async function handle(req, res) {
 
   const exportMatch = path.match(/^\/forms\/(\d+)\/export\.csv$/);
   if (method === 'GET' && exportMatch) {
-    const user = requireUser(req, res);
+    const user = await requireUser(req, res);
     if (!user) return;
-    const form = db.findFormById.get(Number(exportMatch[1]));
+    const form = await db.findFormById(Number(exportMatch[1]));
     if (!form || form.user_id !== user.id) {
       return send(res, 404, views.messagePage({ title: 'Not found', message: 'That form does not exist.', user }));
     }
     // Chronological order reads best in a spreadsheet.
-    const submissions = db.listSubmissionsByForm.all(form.id).slice().reverse();
+    const submissions = (await db.listSubmissionsByForm(form.id)).slice().reverse();
     const fieldNames = [];
     const parsed = submissions.map((s) => {
       const fields = JSON.parse(s.fields_json);
@@ -298,15 +367,15 @@ async function handle(req, res) {
   // and only if that stored file is recorded on one of the form's submissions.
   const fileMatch = path.match(/^\/forms\/(\d+)\/files\/([a-f0-9]{32}(?:\.[a-z0-9]{1,10})?)$/);
   if (method === 'GET' && fileMatch) {
-    const user = requireUser(req, res);
+    const user = await requireUser(req, res);
     if (!user) return;
-    const form = db.findFormById.get(Number(fileMatch[1]));
+    const form = await db.findFormById(Number(fileMatch[1]));
     if (!form || form.user_id !== user.id) {
       return send(res, 404, views.messagePage({ title: 'Not found', message: 'That file does not exist.', user }));
     }
     const storedName = fileMatch[2];
     let record = null;
-    for (const s of db.listSubmissionsByForm.all(form.id)) {
+    for (const s of await db.listSubmissionsByForm(form.id)) {
       let attachments = [];
       try {
         attachments = JSON.parse(s.attachments_json || '[]');
@@ -329,20 +398,20 @@ async function handle(req, res) {
 
   const formDeleteMatch = path.match(/^\/forms\/(\d+)\/delete$/);
   if (method === 'POST' && formDeleteMatch) {
-    const user = requireUser(req, res);
+    const user = await requireUser(req, res);
     if (!user) return;
     const formId = Number(formDeleteMatch[1]);
-    db.deleteSubmissionsByForm.run(formId);
-    db.deleteForm.run(formId, user.id);
+    await db.deleteSubmissionsByForm(formId);
+    await db.deleteForm(formId, user.id);
     fs.rmSync(nodePath.join(UPLOADS_DIR, String(formId)), { recursive: true, force: true });
     return redirect(res, '/dashboard?deleted=1');
   }
 
   const subDeleteMatch = path.match(/^\/submissions\/(\d+)\/delete$/);
   if (method === 'POST' && subDeleteMatch) {
-    const user = requireUser(req, res);
+    const user = await requireUser(req, res);
     if (!user) return;
-    db.deleteSubmission.run(Number(subDeleteMatch[1]), user.id);
+    await db.deleteSubmission(Number(subDeleteMatch[1]), user.id);
     return redirect(res, req.headers.referer || '/dashboard');
   }
 
@@ -350,7 +419,7 @@ async function handle(req, res) {
   const submitMatch = path.match(/^\/submit\/([a-f0-9]{32})$/);
   if (method === 'POST' && submitMatch) {
     const key = submitMatch[1];
-    const form = db.findFormByKey.get(key);
+    const form = await db.findFormByKey(key);
     if (!form) return sendJson(res, 404, { success: false, error: 'Unknown access key' });
     if (rateLimited(key)) {
       return sendJson(res, 429, { success: false, error: 'Rate limit exceeded: max 60 submissions per hour for this form.' });
@@ -391,7 +460,7 @@ async function handle(req, res) {
       contentType.includes('application/json') ||
       (req.headers.accept || '').includes('application/json');
 
-    const owner = db.findUserById.get(form.user_id);
+    const owner = await db.findUserById(form.user_id);
     const ownerPlan = owner && owner.plan === 'pro' ? 'pro' : 'free';
 
     const succeed = () => {
@@ -406,7 +475,7 @@ async function handle(req, res) {
 
     // Monthly plan limit, counted across all of the owner's forms. Over the
     // limit the submission is rejected and NOT stored.
-    const usedThisMonth = db.countSubmissionsForUserThisMonth.get(form.user_id).n;
+    const usedThisMonth = await db.countSubmissionsForUserThisMonth(form.user_id);
     if (usedThisMonth >= planLimit(ownerPlan)) {
       return sendJson(res, 429, { success: false, error: 'Monthly submission limit reached' });
     }
@@ -469,7 +538,7 @@ async function handle(req, res) {
       }
     }
 
-    db.insertSubmission.run(
+    await db.insertSubmission(
       form.id,
       JSON.stringify(storedFields),
       subject,
