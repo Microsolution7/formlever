@@ -1,0 +1,1 @@
+{"description":"FormLever - a form-backend SaaS MVP. Point your HTML form at us, get submissions by email and in a dashboard.","engines":{"node":">=22"},"license":"UNLICENSED","main":"server.js","name":"formlever","private":true,"scripts":{"start":"node server.js"},"type":"commonjs","version":"0.1.0"}
