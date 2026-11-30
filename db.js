@@ -4,7 +4,12 @@ const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 
-const DATA_DIR = path.join(__dirname, 'data');
+// Data location: an explicit FORMLEVER_DATA_DIR always wins. On Vercel the
+// only writable path is /tmp, so use /tmp/formlever-data there; locally (and
+// on Render-style hosts) keep the data folder next to this file.
+const DATA_DIR =
+  process.env.FORMLEVER_DATA_DIR ||
+  (process.env.VERCEL ? '/tmp/formlever-data' : path.join(__dirname, 'data'));
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
 const db = new DatabaseSync(path.join(DATA_DIR, 'formlever.db'));

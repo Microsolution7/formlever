@@ -195,6 +195,28 @@ with a lower override (default is the real 250):
 FORMLEVER_FREE_LIMIT=3 node server.js
 ```
 
+## Deploy on Vercel
+
+This copy is adapted for Vercel's free Hobby plan (no card required):
+
+1. Push this folder to a GitHub repository and import it in Vercel
+   ("Add New" → "Project" → select the repo).
+2. Framework preset: **Other**. Build command: **none** (leave empty).
+   Output directory: leave default. No dependencies are installed; the app
+   runs on the Node runtime as-is.
+3. `vercel.json` rewrites every path to `api/index.js`, which simply
+   re-exports the request handler from `app.js`. `server.js` still exists
+   and remains the entry point for local runs and Render-style hosting.
+
+**Data caveat:** Vercel functions can only write to `/tmp`, so on Vercel the
+SQLite database, outbox and uploads live in `/tmp/formlever-data` (selected
+automatically when the `VERCEL` environment variable is present, or set
+`FORMLEVER_DATA_DIR` explicitly). `/tmp` is per-instance and ephemeral:
+**data can reset on cold starts, redeploys or instance recycling** on the
+free plan. That is acceptable for a demo or early preview; the production
+fix is a hosted database (see the Vercel note under "Deploying on free
+hosting" below).
+
 ## Deploying on free hosting
 
 The app is a single long-running Node process with a local SQLite file, which
@@ -207,7 +229,9 @@ fits some free tiers and not others:
 - **Railway / Fly.io free allowances:** also work; attach a volume for
   `data/` so the SQLite file and uploads survive restarts.
 - **Vercel / Cloudflare:** these are serverless and have no persistent local
-  disk, so SQLite-on-disk does not fit. For those, swap `src/db.js` to a free
+  disk. This copy already runs on Vercel using `/tmp` for data (see
+  "Deploy on Vercel" above), which is fine for previews but not durable; for
+  production on serverless, swap `db.js` to a free
   hosted database (e.g. Turso/libSQL, which speaks the SQLite dialect, or a
   free Postgres such as Neon/Supabase), move uploads to object storage, and
   keep the rest of the app unchanged.
