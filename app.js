@@ -18,6 +18,8 @@ const { deliverSubmission, deliverAutoReply, DEFAULT_AUTOREPLY_MESSAGE } = requi
 const { deliverWhatsApp } = require('./whatsapp');
 const { deliverTelegram } = require('./telegram');
 const { parseMultipart } = require('./multipart');
+const { captchaConfig, captchaIncomplete, verifyCaptcha } = require('./captcha');
+const { fireWebhook, fireSheet } = require('./webhooks');
 
 const PORT = process.env.PORT || 3000;
 const MAX_BODY = 1024 * 1024; // 1 MB cap for urlencoded/JSON bodies
@@ -120,6 +122,16 @@ async function requireUser(req, res) {
   return user;
 }
 
+// Team access: 'owner' for the form's owner, otherwise the member's role
+// ('viewer' or 'editor') from form_members, or null when the user has no
+// access to the form at all. Every form route goes through this.
+async function formAccess(user, form) {
+  if (!form) return null;
+  if (form.user_id === user.id) return 'owner';
+  const member = await db.findFormMemberByFormAndUser(form.id, user.id);
+  return member ? member.role : null;
+}
+
 function csvEscape(value) {
   const s = String(value ?? '');
   return /[",\n\r]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
@@ -219,6 +231,8 @@ async function handle(req, res) {
       return send(res, 400, registerView('That email is already registered. Try logging in instead.'));
     }
     const userId = await db.insertUser(email, auth.hashPassword(password), db.now());
+    // Activate any pending team invites sent to this email before signup.
+    await db.activateInvites(userId, email);
     const token = await auth.createSession(userId);
     return redirect(res, '/dashboard', { 'Set-Cookie': auth.sessionCookie(token) });
   }
@@ -232,6 +246,7 @@ async function handle(req, res) {
     if (!user || !auth.verifyPassword(fields.password || '', user.password_hash)) {
       return send(res, 401, loginView('Email or password is incorrect. Please try again.'));
     }
+    await db.activateInvites(user.id, email);
     const token = await auth.createSession(user.id);
     return redirect(res, '/dashboard', { 'Set-Cookie': auth.sessionCookie(token) });
   }
@@ -253,6 +268,13 @@ async function handle(req, res) {
         submission_count: await db.countSubmissionsForForm(f.id),
       }))
     );
+    const sharedRows = await db.listSharedFormsByUser(user.id);
+    const sharedForms = await Promise.all(
+      sharedRows.map(async (f) => ({
+        ...f,
+        submission_count: await db.countSubmissionsForForm(f.id),
+      }))
+    );
     const plan = user.plan === 'pro' ? 'pro' : 'free';
     const planInfo = {
       plan,
@@ -262,7 +284,7 @@ async function handle(req, res) {
     };
     const flash = url.searchParams.get('deleted') ? 'Form deleted. Its submissions were removed too.' : null;
     return send(res, 200, views.dashboardPage({
-      user, forms, origin: originOf(req), flash, planInfo,
+      user, forms, sharedForms, origin: originOf(req), flash, planInfo,
       paddle: paddle.checkoutForClient(),
     }));
   }
@@ -284,17 +306,34 @@ async function handle(req, res) {
     const user = await requireUser(req, res);
     if (!user) return;
     const form = await db.findFormById(Number(formPageMatch[1]));
-    if (!form || form.user_id !== user.id) {
+    const role = await formAccess(user, form);
+    if (!form || !role) {
       return send(res, 404, views.messagePage({ title: 'Not found', message: 'That form does not exist.', user }));
     }
     const submissions = await db.listSubmissionsByForm(form.id);
+    const owner = await db.findUserById(form.user_id);
+    const ownerPlan = owner && owner.plan === 'pro' ? 'pro' : 'free';
     const flash = url.searchParams.get('created')
       ? 'Your form is live. Paste the snippet below into your website and submissions will start arriving here.'
       : null;
     const settingsFlash = url.searchParams.get('settings') ? 'Delivery settings saved.' : null;
+    const teamFlash = url.searchParams.get('team') === 'invited'
+      ? 'Invite saved. The form will show in their dashboard.'
+      : url.searchParams.get('team') === 'removed'
+        ? 'Member removed.'
+        : null;
     return send(res, 200, views.formPage({
       user, form, submissions, origin: originOf(req), flash, settingsFlash,
       defaultAutoreply: DEFAULT_AUTOREPLY_MESSAGE,
+      role,
+      members: await db.listFormMembers(form.id),
+      webhookLogs: await db.listWebhookLogs(form.id, 5),
+      ownerPlan,
+      whsec: url.searchParams.get('whsec') || null,
+      integrationsFlash: Boolean(url.searchParams.get('integrations')),
+      teamFlash,
+      captcha: captchaConfig(form),
+      captchaOff: captchaIncomplete(form),
     }));
   }
 
@@ -303,8 +342,12 @@ async function handle(req, res) {
     const user = await requireUser(req, res);
     if (!user) return;
     const form = await db.findFormById(Number(formSettingsMatch[1]));
-    if (!form || form.user_id !== user.id) {
+    const role = await formAccess(user, form);
+    if (!form || !role) {
       return send(res, 404, views.messagePage({ title: 'Not found', message: 'That form does not exist.', user }));
+    }
+    if (role === 'viewer') {
+      return send(res, 403, views.messagePage({ title: 'Read only', message: 'Viewers cannot change form settings.', user }));
     }
     const fields = parseFields(req, await readTextBody(req));
     const destEmail = (fields.dest_email || '').trim().toLowerCase();
@@ -317,10 +360,118 @@ async function handle(req, res) {
       (fields.telegram_chat_id || '').trim() || null,
       fields.autoreply_enabled ? 1 : 0,
       (fields.autoreply_message || '').trim() || null,
-      form.id,
-      user.id
+      form.id
     );
     return redirect(res, `/forms/${form.id}?settings=1`);
+  }
+
+  // Integrations: webhook URL + signing secret, CAPTCHA keys, Sheets URL.
+  const integrationsMatch = path.match(/^\/forms\/(\d+)\/integrations$/);
+  if (method === 'POST' && integrationsMatch) {
+    const user = await requireUser(req, res);
+    if (!user) return;
+    const form = await db.findFormById(Number(integrationsMatch[1]));
+    const role = await formAccess(user, form);
+    if (!form || !role) {
+      return send(res, 404, views.messagePage({ title: 'Not found', message: 'That form does not exist.', user }));
+    }
+    if (role === 'viewer') {
+      return send(res, 403, views.messagePage({ title: 'Read only', message: 'Viewers cannot change form settings.', user }));
+    }
+    const fields = parseFields(req, await readTextBody(req));
+    const webhookUrl = (fields.webhook_url || '').trim() || null;
+    if (webhookUrl && !/^https?:\/\//i.test(webhookUrl)) {
+      return send(res, 400, views.messagePage({ title: 'Invalid webhook URL', message: 'The webhook URL must start with http:// or https://.', user }));
+    }
+    const sheetsUrl = (fields.sheets_url || '').trim() || null;
+    if (sheetsUrl && !/^https?:\/\//i.test(sheetsUrl)) {
+      return send(res, 400, views.messagePage({ title: 'Invalid Sheets URL', message: 'The Google Sheets Web App URL must start with http:// or https://.', user }));
+    }
+    // CAPTCHA is a Pro feature in this build: only a Pro form owner can
+    // change its settings. For a free owner the submitted captcha fields
+    // are ignored and the stored ones kept, mirroring the read-only fields
+    // the settings page shows them.
+    const owner = await db.findUserById(form.user_id);
+    const ownerIsPro = owner && owner.plan === 'pro';
+    const provider = ownerIsPro
+      ? (['turnstile', 'recaptcha'].includes(fields.captcha_provider)
+          ? fields.captcha_provider
+          : null)
+      : form.captcha_provider || null;
+    await db.updateFormIntegrations(
+      webhookUrl,
+      provider,
+      ownerIsPro ? ((fields.captcha_site_key || '').trim() || null) : form.captcha_site_key || null,
+      ownerIsPro ? ((fields.captcha_secret_key || '').trim() || null) : form.captcha_secret_key || null,
+      sheetsUrl,
+      form.id
+    );
+    // First time a webhook URL is saved, generate the signing secret and
+    // show it exactly once (via the whsec flash on the form page).
+    if (webhookUrl && !form.webhook_secret) {
+      const secret = `whsec_${crypto.randomBytes(24).toString('hex')}`;
+      await db.updateWebhookSecret(secret, form.id);
+      return redirect(res, `/forms/${form.id}?integrations=1&whsec=${secret}`);
+    }
+    return redirect(res, `/forms/${form.id}?integrations=1`);
+  }
+
+  const regenMatch = path.match(/^\/forms\/(\d+)\/webhook\/regen$/);
+  if (method === 'POST' && regenMatch) {
+    const user = await requireUser(req, res);
+    if (!user) return;
+    const form = await db.findFormById(Number(regenMatch[1]));
+    const role = await formAccess(user, form);
+    if (!form || !role) {
+      return send(res, 404, views.messagePage({ title: 'Not found', message: 'That form does not exist.', user }));
+    }
+    if (role === 'viewer') {
+      return send(res, 403, views.messagePage({ title: 'Read only', message: 'Viewers cannot change form settings.', user }));
+    }
+    const secret = `whsec_${crypto.randomBytes(24).toString('hex')}`;
+    await db.updateWebhookSecret(secret, form.id);
+    return redirect(res, `/forms/${form.id}?integrations=1&whsec=${secret}`);
+  }
+
+  // Team: the owner invites by email and removes members. Members can never
+  // invite, remove, or delete (those routes all check for ownership).
+  const inviteMatch = path.match(/^\/forms\/(\d+)\/members$/);
+  if (method === 'POST' && inviteMatch) {
+    const user = await requireUser(req, res);
+    if (!user) return;
+    const form = await db.findFormById(Number(inviteMatch[1]));
+    if (!form || form.user_id !== user.id) {
+      return send(res, 404, views.messagePage({ title: 'Not found', message: 'That form does not exist.', user }));
+    }
+    const fields = parseFields(req, await readTextBody(req));
+    const email = (fields.email || '').trim().toLowerCase();
+    const role = fields.role === 'editor' ? 'editor' : 'viewer';
+    if (!email.includes('@')) {
+      return send(res, 400, views.messagePage({ title: 'Missing details', message: 'Enter a valid email address to invite.', user }));
+    }
+    if (email === user.email) {
+      return send(res, 400, views.messagePage({ title: 'That is you', message: 'You already own this form; no invite needed.', user }));
+    }
+    const existing = await db.findFormMemberByFormAndEmail(form.id, email);
+    if (existing) {
+      await db.updateFormMemberRole(role, existing.id, form.id);
+    } else {
+      const invitedUser = await db.findUserByEmail(email);
+      await db.insertFormMember(form.id, email, invitedUser ? invitedUser.id : null, role, db.now());
+    }
+    return redirect(res, `/forms/${form.id}?team=invited`);
+  }
+
+  const removeMemberMatch = path.match(/^\/forms\/(\d+)\/members\/(\d+)\/remove$/);
+  if (method === 'POST' && removeMemberMatch) {
+    const user = await requireUser(req, res);
+    if (!user) return;
+    const form = await db.findFormById(Number(removeMemberMatch[1]));
+    if (!form || form.user_id !== user.id) {
+      return send(res, 404, views.messagePage({ title: 'Not found', message: 'That form does not exist.', user }));
+    }
+    await db.deleteFormMember(Number(removeMemberMatch[2]), form.id);
+    return redirect(res, `/forms/${form.id}?team=removed`);
   }
 
   const exportMatch = path.match(/^\/forms\/(\d+)\/export\.csv$/);
@@ -328,7 +479,7 @@ async function handle(req, res) {
     const user = await requireUser(req, res);
     if (!user) return;
     const form = await db.findFormById(Number(exportMatch[1]));
-    if (!form || form.user_id !== user.id) {
+    if (!form || !(await formAccess(user, form))) {
       return send(res, 404, views.messagePage({ title: 'Not found', message: 'That form does not exist.', user }));
     }
     // Chronological order reads best in a spreadsheet.
@@ -363,14 +514,15 @@ async function handle(req, res) {
     return res.end(lines.join('\r\n') + '\r\n');
   }
 
-  // Attachment download: only the logged-in owner of the form can fetch a file,
-  // and only if that stored file is recorded on one of the form's submissions.
+  // Attachment download: only the form's owner or a team member can fetch a
+  // file, and only if that stored file is recorded on one of the form's
+  // submissions.
   const fileMatch = path.match(/^\/forms\/(\d+)\/files\/([a-f0-9]{32}(?:\.[a-z0-9]{1,10})?)$/);
   if (method === 'GET' && fileMatch) {
     const user = await requireUser(req, res);
     if (!user) return;
     const form = await db.findFormById(Number(fileMatch[1]));
-    if (!form || form.user_id !== user.id) {
+    if (!form || !(await formAccess(user, form))) {
       return send(res, 404, views.messagePage({ title: 'Not found', message: 'That file does not exist.', user }));
     }
     const storedName = fileMatch[2];
@@ -401,7 +553,14 @@ async function handle(req, res) {
     const user = await requireUser(req, res);
     if (!user) return;
     const formId = Number(formDeleteMatch[1]);
+    const form = await db.findFormById(formId);
+    // Only the owner can delete a form (members cannot, even editors).
+    if (!form || form.user_id !== user.id) {
+      return send(res, 404, views.messagePage({ title: 'Not found', message: 'That form does not exist.', user }));
+    }
     await db.deleteSubmissionsByForm(formId);
+    await db.deleteFormMembersByForm(formId);
+    await db.deleteWebhookLogsByForm(formId);
     await db.deleteForm(formId, user.id);
     fs.rmSync(nodePath.join(UPLOADS_DIR, String(formId)), { recursive: true, force: true });
     return redirect(res, '/dashboard?deleted=1');
@@ -473,6 +632,18 @@ async function handle(req, res) {
     // Honeypot: a filled _honey means a bot. Silently drop, fake success.
     if (fields._honey) return succeed();
 
+    // CAPTCHA (Pro forms only in this build): when the form has a provider
+    // and both keys configured, verify the token with the provider and
+    // reject failures outright. A form with a provider chosen but keys
+    // missing counts as disabled (see captcha.js), so it never reaches
+    // this check, and free-plan owners never have verification enforced.
+    if (ownerPlan === 'pro') {
+      const captcha = await verifyCaptcha({ form, fields });
+      if (!captcha.ok) {
+        return sendJson(res, 403, { success: false, error: captcha.error || 'Captcha verification failed' });
+      }
+    }
+
     // Monthly plan limit, counted across all of the owner's forms. Over the
     // limit the submission is rejected and NOT stored.
     const usedThisMonth = await db.countSubmissionsForUserThisMonth(form.user_id);
@@ -483,7 +654,10 @@ async function handle(req, res) {
     const subject = fields._subject || null;
     const storedFields = {};
     for (const [k, v] of Object.entries(fields)) {
-      if (!k.startsWith('_')) storedFields[k] = v;
+      // Skip control fields and CAPTCHA tokens; neither is submission data.
+      if (k.startsWith('_')) continue;
+      if (k === 'cf-turnstile-response' || k === 'g-recaptcha-response') continue;
+      storedFields[k] = v;
     }
 
     // Email notification to the form owner (v1 behaviour: a provider error
@@ -538,7 +712,8 @@ async function handle(req, res) {
       }
     }
 
-    await db.insertSubmission(
+    const submittedAt = db.now();
+    const submissionId = await db.insertSubmission(
       form.id,
       JSON.stringify(storedFields),
       subject,
@@ -547,8 +722,15 @@ async function handle(req, res) {
       autoreplyStatus,
       whatsappStatus,
       telegramStatus,
-      db.now()
+      submittedAt
     );
+
+    // Pro integrations: webhook + Google Sheets. Fire-and-forget; each
+    // attempt is logged in webhook_logs and shown on the form page.
+    if (ownerPlan === 'pro') {
+      fireWebhook({ form, submissionId, fields: storedFields, submittedAt });
+      fireSheet({ form, submissionId, fields: storedFields, submittedAt });
+    }
     return succeed();
   }
 

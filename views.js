@@ -333,7 +333,7 @@ function landingPage({ demoKey, origin, user = null, paddle = null }) {
     <div class="card plan featured"><span class="tag">MOST POPULAR</span><h3>Pro</h3>
       <div class="price">$10<span> / month</span></div>
       <p class="muted small" style="margin:.2rem 0 0">or $96 / year</p>
-      <ul><li>5,000 submissions / month</li><li>WhatsApp + Telegram delivery</li><li>File uploads</li><li>Auto-reply</li><li>No "Powered by FormLever" badge</li></ul>
+      <ul><li>5,000 submissions / month</li><li>WhatsApp + Telegram delivery</li><li>File uploads</li><li>Autoresponders</li><li>reCAPTCHA &amp; Turnstile</li><li>Webhooks</li><li>Google Sheets</li><li>Team collaboration</li><li>No "Powered by FormLever" badge</li></ul>
       ${upgradeButtons({ user, paddle })}</div>
   </section>
   ${paddleScript(paddle, user)}`;
@@ -355,7 +355,7 @@ function authPage({ title, action, error, submitLabel, altText, altHref, altLabe
   return layout({ title, user: null, body });
 }
 
-function dashboardPage({ user, forms, origin, flash, planInfo, paddle = null }) {
+function dashboardPage({ user, forms, sharedForms = [], origin, flash, planInfo, paddle = null }) {
   const rows = forms
     .map(
       (f) => `<tr>
@@ -369,6 +369,17 @@ function dashboardPage({ user, forms, origin, flash, planInfo, paddle = null }) 
             <button class="btn danger small" type="submit">Delete</button>
           </form>
         </td>
+      </tr>`
+    )
+    .join('');
+  const sharedRows = sharedForms
+    .map(
+      (f) => `<tr>
+        <td><a href="/forms/${f.id}"><strong>${esc(f.name)}</strong></a>
+            <span class="pill" style="margin-left:.4rem">Shared with you</span></td>
+        <td>${esc(f.owner_email)}</td>
+        <td style="text-transform:capitalize">${esc(f.member_role)}</td>
+        <td>${f.submission_count}</td>
       </tr>`
     )
     .join('');
@@ -418,6 +429,14 @@ function dashboardPage({ user, forms, origin, flash, planInfo, paddle = null }) 
            <p>Create your first form below. It takes about ten seconds, and you will
               get an access key you can paste into any website.</p></div>`
   }
+  ${
+    sharedForms.length
+      ? `<h3 style="font-size:1.25rem;margin:2rem 0 .8rem">Shared with you</h3>
+         <div class="table-scroll"><table>
+           <thead><tr><th>Name</th><th>Owner</th><th>Your role</th><th>Submissions</th></tr></thead>
+           <tbody>${sharedRows}</tbody></table></div>`
+      : ''
+  }
   <div class="card" style="margin-top:1.6rem">
     <h3 style="font-size:1.2rem">Create a form</h3>
     <form class="stack" method="POST" action="/forms">
@@ -432,7 +451,46 @@ function dashboardPage({ user, forms, origin, flash, planInfo, paddle = null }) 
   return layout({ title: 'Dashboard', user, body });
 }
 
-function formPage({ user, form, submissions, origin, flash, settingsFlash, defaultAutoreply }) {
+// The Apps Script users paste into their Google Sheet (Extensions >
+// Apps Script), deploy as a Web app with access "Anyone", and whose URL
+// they paste into the form's Google Sheets setting. It appends each
+// submission payload as a row, growing the header row as new fields appear.
+const APPS_SCRIPT_CODE = `function doPost(e) {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+  var payload = JSON.parse(e.postData.contents);
+  var fields = payload.data || {};
+  var keys = Object.keys(fields);
+  var headers = [];
+  if (sheet.getLastRow() > 0) {
+    headers = sheet.getRange(1, 1, 1, sheet.getLastColumn())
+      .getValues()[0].filter(String);
+  }
+  if (headers.length === 0) {
+    headers = ['submitted_at'].concat(keys);
+    sheet.appendRow(headers);
+  } else {
+    keys.forEach(function (k) {
+      if (headers.indexOf(k) === -1) {
+        headers.push(k);
+        sheet.getRange(1, headers.length).setValue(k);
+      }
+    });
+  }
+  var row = headers.map(function (h) {
+    if (h === 'submitted_at') return payload.submitted_at;
+    return fields[h] != null ? fields[h] : '';
+  });
+  sheet.appendRow(row);
+  return ContentService.createTextOutput('ok');
+}`;
+
+function formPage({ user, form, submissions, origin, flash, settingsFlash, defaultAutoreply,
+                    role = 'owner', members = [], webhookLogs = [], ownerPlan = 'free',
+                    whsec = null, integrationsFlash = false, teamFlash = null,
+                    captcha = null, captchaOff = false }) {
+  const isOwner = role === 'owner';
+  const canEdit = role === 'owner' || role === 'editor';
+  const isPro = ownerPlan === 'pro';
   const endpoint = `${origin}/submit/${form.access_key}`;
   const htmlSnippet = `<form action="${endpoint}" method="POST">
   <input type="text" name="name" required>
@@ -447,6 +505,15 @@ function formPage({ user, form, submissions, origin, flash, settingsFlash, defau
   headers: { "Content-Type": "application/json", "Accept": "application/json" },
   body: JSON.stringify({ name: "Jane", email: "jane@example.com", message: "Hello!" })
 }).then(r => r.json()).then(data => console.log(data)); // { success: true }`;
+  const captchaSnippet = captcha
+    ? captcha.provider === 'turnstile'
+      ? `<!-- Cloudflare Turnstile: add both lines inside your <form>, before the submit button -->
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+<div class="cf-turnstile" data-sitekey="${captcha.siteKey}"></div>`
+      : `<!-- Google reCAPTCHA: add both lines inside your <form>, before the submit button -->
+<script src="https://www.google.com/recaptcha/api.js" async defer></script>
+<div class="g-recaptcha" data-sitekey="${captcha.siteKey}"></div>`
+    : '';
 
   const statusPill = (label, status) => {
     if (!status) return '';
@@ -488,28 +555,123 @@ function formPage({ user, form, submissions, origin, flash, settingsFlash, defau
         <div class="sub-fields">${fieldRows || '<div class="muted">No fields</div>'}
           ${s.subject ? `<div class="muted">Subject: ${esc(s.subject)}</div>` : ''}</div>
         ${attachHtml}
-        <form class="inline-btn" method="POST" action="/submissions/${s.id}/delete"
+        ${isOwner ? `<form class="inline-btn" method="POST" action="/submissions/${s.id}/delete"
               onsubmit="return confirm('Delete this submission?')" style="margin-top:.7rem">
           <button class="btn danger small" type="submit">Delete submission</button>
-        </form>
+        </form>` : ''}
       </div>`;
     })
     .join('');
 
+  const logRows = webhookLogs.length
+    ? `<ul style="margin:.6rem 0 0;padding-left:1.15rem" class="small muted">${webhookLogs
+        .map(
+          (l) =>
+            `<li><strong style="color:var(--ink)">${l.kind === 'sheets' ? 'Google Sheets' : 'Webhook'}</strong>
+               · ${esc(l.status)} · ${esc(l.url)} · ${esc(l.created_at.replace('T', ' ').slice(0, 19))} UTC</li>`
+        )
+        .join('')}</ul>`
+    : '<p class="hint">No attempts yet. They will appear here after the next submission.</p>';
+
+  const integrationsCard = canEdit
+    ? `<div class="card" style="margin-top:1.6rem">
+    <h3 style="font-size:1.15rem">Integrations</h3>
+    <form class="stack" method="POST" action="/forms/${form.id}/integrations">
+      <label>Webhook URL <input type="text" name="webhook_url" value="${esc(form.webhook_url || '')}" placeholder="https://your-server.example.com/formlever-hook" ${isPro ? '' : 'readonly'}></label>
+      <p class="hint">Every new submission is POSTed to this URL as JSON, signed with your signing secret
+         in the <code>X-FormLever-Signature</code> header (HMAC-SHA256 of the raw body). Pro feature.${isPro ? '' : ' Your entry is saved, and delivery starts once the form owner is on Pro.'}</p>
+      ${
+        form.webhook_secret
+          ? `<p class="hint" style="margin-top:.2rem">Signing secret: <strong style="color:var(--ink)">set</strong>. It was shown once when created; regenerate to get a new one (the old one stops working immediately).</p>`
+          : `<p class="hint" style="margin-top:.2rem">Signing secret: not created yet. It is generated the first time you save a webhook URL, and shown to you once.</p>`
+      }
+      <label>Google Sheets Web App URL <input type="text" name="sheets_url" value="${esc(form.sheets_url || '')}" placeholder="https://script.google.com/macros/s/..." ${isPro ? '' : 'readonly'}></label>
+      <p class="hint">Every new submission is also appended as a row in your Google Sheet. Pro feature.${isPro ? '' : ' Your entry is saved, and delivery starts once the form owner is on Pro.'}</p>
+      <p class="hint" style="margin-top:.2rem">Set it up in about two minutes:</p>
+      <ol class="hint" style="margin:.2rem 0 .4rem;padding-left:1.2rem">
+        <li>Create a Google Sheet (or open the one you want submissions in).</li>
+        <li>In the sheet, open <strong>Extensions &gt; Apps Script</strong>, delete any code there, and paste the code below.</li>
+        <li>Click <strong>Deploy &gt; New deployment</strong>, choose type <strong>Web app</strong>.</li>
+        <li>Set "Execute as" to <strong>Me</strong> and "Who has access" to <strong>Anyone</strong>, then Deploy and approve the permission prompt.</li>
+        <li>Copy the Web app URL, paste it in the field above, and save.</li>
+      </ol>
+      <pre><code>${esc(APPS_SCRIPT_CODE)}</code></pre>
+      <label>Spam protection (CAPTCHA)
+        <select name="captcha_provider" style="width:100%;padding:.68rem .8rem;border:1px solid #cbd5e1;border-radius:10px;font:inherit;background:#fff;color:var(--ink)" ${isPro ? '' : 'disabled'}>
+          <option value="" ${!form.captcha_provider ? 'selected' : ''}>None</option>
+          <option value="turnstile" ${form.captcha_provider === 'turnstile' ? 'selected' : ''}>Cloudflare Turnstile</option>
+          <option value="recaptcha" ${form.captcha_provider === 'recaptcha' ? 'selected' : ''}>Google reCAPTCHA</option>
+        </select></label>
+      ${isPro ? '' : `<input type="hidden" name="captcha_provider" value="${esc(form.captcha_provider || '')}">`}
+      <p class="hint">Use your own keys from the provider (Turnstile: Cloudflare dashboard; reCAPTCHA: Google reCAPTCHA admin). Submissions are verified on our server and rejected when the check fails. Pro feature.${isPro ? '' : ' These settings become editable, and verification starts, once the form owner is on Pro.'}</p>
+      <label>Site key <input type="text" name="captcha_site_key" value="${esc(form.captcha_site_key || '')}" placeholder="Public key, shown in your page" ${isPro ? '' : 'readonly'}></label>
+      <label>Secret key <input type="password" name="captcha_secret_key" value="${esc(form.captcha_secret_key || '')}" placeholder="Private key, used only on the server" autocomplete="off" ${isPro ? '' : 'readonly'}></label>
+      ${captchaOff ? '<p class="hint" style="color:var(--err)">A provider is chosen but one or both keys are missing, so CAPTCHA is currently OFF. Save both keys to turn it on.</p>' : ''}
+      ${captcha ? `<p class="hint">CAPTCHA is on (${captcha.provider === 'turnstile' ? 'Cloudflare Turnstile' : 'Google reCAPTCHA'}). Add this widget code inside your form, before the submit button:</p><pre><code>${esc(captchaSnippet)}</code></pre>` : ''}
+      <button class="btn" type="submit" style="margin-top:1rem">Save integrations</button>
+    </form>
+    ${form.webhook_secret ? `<form method="POST" action="/forms/${form.id}/webhook/regen" style="margin-top:.8rem" onsubmit="return confirm('Regenerate the signing secret? The old secret stops working immediately.')">
+      <button class="btn ghost small" type="submit">Regenerate webhook secret</button>
+    </form>` : ''}
+    <h3 style="font-size:1.05rem;margin-top:1.6rem">Recent delivery attempts</h3>
+    ${logRows}
+  </div>`
+    : '';
+
+  const memberRows = members.length
+    ? `<div class="table-scroll" style="box-shadow:none"><table style="min-width:0">
+         <thead><tr><th>Email</th><th>Role</th><th>Status</th>${isOwner ? '<th></th>' : ''}</tr></thead>
+         <tbody>${members
+           .map(
+             (m) => `<tr>
+               <td>${esc(m.email)}</td>
+               <td style="text-transform:capitalize">${esc(m.role)}</td>
+               <td>${m.user_id ? 'Active' : 'Invite pending'}</td>
+               ${isOwner ? `<td><form class="inline-btn" method="POST" action="/forms/${form.id}/members/${m.id}/remove" onsubmit="return confirm('Remove this member?')"><button class="btn danger small" type="submit">Remove</button></form></td>` : ''}
+             </tr>`
+           )
+           .join('')}</tbody></table></div>`
+    : '<p class="hint">No members yet. Invite someone below and this form will appear in their dashboard.</p>';
+
+  const teamCard = `<div class="card" style="margin-top:1.6rem">
+    <h3 style="font-size:1.15rem">Team</h3>
+    <p class="hint" style="margin-top:0">People with access to this form. Viewers can read submissions; editors can also change this form's settings. Only the owner can delete the form or manage members.</p>
+    ${memberRows}
+    ${
+      isOwner
+        ? `<form class="stack" method="POST" action="/forms/${form.id}/members" style="margin-top:1.2rem">
+             <label>Invite by email <input type="email" name="email" required placeholder="teammate@example.com"></label>
+             <label>Role
+               <select name="role" style="width:100%;padding:.68rem .8rem;border:1px solid #cbd5e1;border-radius:10px;font:inherit;background:#fff;color:var(--ink)">
+                 <option value="viewer">Viewer (read submissions)</option>
+                 <option value="editor">Editor (read + change settings)</option>
+               </select></label>
+             <p class="hint">If they already have a FormLever account, the form appears in their dashboard straight away. If not, the invite activates automatically when they sign up with this email.</p>
+             <button class="btn" type="submit" style="margin-top:1rem">Send invite</button>
+           </form>`
+        : ''
+    }
+  </div>`;
+
   const body = `
   ${flash ? `<div class="banner ok">${esc(flash)}</div>` : ''}
   ${settingsFlash ? `<div class="banner ok">${esc(settingsFlash)}</div>` : ''}
+  ${integrationsFlash ? `<div class="banner ok">Integration settings saved.</div>` : ''}
+  ${teamFlash ? `<div class="banner ok">${esc(teamFlash)}</div>` : ''}
+  ${whsec ? `<div class="banner ok">Your webhook signing secret is <code>${esc(whsec)}</code><br><span class="small">Save it now: it is shown only this once. Webhook deliveries are signed with it in the X-FormLever-Signature header.</span></div>` : ''}
   <p><a href="/dashboard">&larr; Back to dashboard</a></p>
   <div class="page-head">
     <div><h2>${esc(form.name)}</h2>
-    <p class="muted" style="margin:0">Destination: ${esc(form.dest_email)} · Key: <code>${esc(form.access_key)}</code></p></div>
+    <p class="muted" style="margin:0">Destination: ${esc(form.dest_email)} · Key: <code>${esc(form.access_key)}</code>${isOwner ? '' : ` · Shared with you (${esc(role)})`}</p></div>
   </div>
 
-  <div class="card">
+  ${canEdit ? `<div class="card">
     <h3 style="font-size:1.15rem">Paste this into your website</h3>
     <pre><code>${esc(htmlSnippet)}</code></pre>
     <h3 style="font-size:1.15rem">Or send it with fetch</h3>
     <pre><code>${esc(fetchSnippet)}</code></pre>
+    ${captcha ? `<h3 style="font-size:1.15rem">CAPTCHA widget (this form has ${captcha.provider === 'turnstile' ? 'Turnstile' : 'reCAPTCHA'} on)</h3>
+    <pre><code>${esc(captchaSnippet)}</code></pre>` : ''}
     <p class="muted small">Special fields: <code>_redirect</code> (URL to send the visitor to after success),
        <code>_subject</code> (email subject line), <code>_honey</code> (hidden honeypot; bots that fill it are silently dropped).</p>
     <p class="muted small" style="margin-bottom:0">File uploads: add <code>enctype="multipart/form-data"</code> to your form and an
@@ -531,6 +693,13 @@ function formPage({ user, form, submissions, origin, flash, settingsFlash, defau
       <button class="btn" type="submit" style="margin-top:1rem">Save settings</button>
     </form>
   </div>
+
+  ${integrationsCard}` : `<div class="card">
+    <h3 style="font-size:1.15rem">Shared with you</h3>
+    <p class="muted" style="margin:0">You have ${esc(role)} access to this form, so you can read its submissions below. Settings and integrations are managed by the owner${role === 'editor' ? ' and editors' : ''}.</p>
+  </div>`}
+
+  ${teamCard}
 
   <div class="page-head" style="margin:2.2rem 0 1rem">
     <h3 style="font-size:1.3rem;color:var(--ink);margin:0">Submissions (${submissions.length})</h3>
@@ -578,7 +747,7 @@ function pricingPage({ user = null, paddle = null }) {
     <div class="card plan featured"><span class="tag">MOST POPULAR</span><h3>Pro</h3>
       <div class="price">$10<span> / month</span></div>
       <p class="muted small" style="margin:.2rem 0 0">or $96 / year</p>
-      <ul><li>5,000 submissions / month</li><li>WhatsApp + Telegram delivery</li><li>File uploads</li><li>Auto-reply</li><li>No "Powered by FormLever" badge</li></ul>
+      <ul><li>5,000 submissions / month</li><li>WhatsApp + Telegram delivery</li><li>File uploads</li><li>Autoresponders</li><li>reCAPTCHA &amp; Turnstile</li><li>Webhooks</li><li>Google Sheets</li><li>Team collaboration</li><li>No "Powered by FormLever" badge</li></ul>
       ${upgradeButtons({ user, paddle })}</div>
   </section>
   <p class="muted small">Paid plans are billed in advance and renew until cancelled. You can cancel

@@ -103,7 +103,14 @@ async function neonQueryAll(sql, args = []) {
 // RETURNING id clause so execute() can report lastInsertRowid like the
 // SQLite backend does. (sessions has a TEXT primary key and no id column,
 // and no caller needs an insert id from it.)
-const ID_TABLES = new Set(['users', 'forms', 'submissions', 'payments_log']);
+const ID_TABLES = new Set([
+  'users',
+  'forms',
+  'submissions',
+  'payments_log',
+  'webhook_logs',
+  'form_members',
+]);
 
 async function neonExecute(sql, args = []) {
   let text = sql;
@@ -187,6 +194,12 @@ const SQLITE_SCHEMA_STATEMENTS = [
     telegram_chat_id TEXT,
     autoreply_enabled INTEGER NOT NULL DEFAULT 0,
     autoreply_message TEXT,
+    webhook_url      TEXT,
+    webhook_secret   TEXT,
+    captcha_provider TEXT,
+    captcha_site_key TEXT,
+    captcha_secret_key TEXT,
+    sheets_url       TEXT,
     created_at       TEXT NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS submissions (
@@ -200,6 +213,22 @@ const SQLITE_SCHEMA_STATEMENTS = [
     whatsapp_status  TEXT,
     telegram_status  TEXT,
     created_at      TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS webhook_logs (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    form_id    INTEGER NOT NULL REFERENCES forms(id),
+    kind       TEXT NOT NULL,
+    url        TEXT NOT NULL,
+    status     TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS form_members (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    form_id    INTEGER NOT NULL REFERENCES forms(id),
+    email      TEXT NOT NULL,
+    user_id    INTEGER REFERENCES users(id),
+    role       TEXT NOT NULL DEFAULT 'viewer',
+    created_at TEXT NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS payments_log (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -239,6 +268,12 @@ const NEON_SCHEMA_STATEMENTS = [
     telegram_chat_id TEXT,
     autoreply_enabled INTEGER NOT NULL DEFAULT 0,
     autoreply_message TEXT,
+    webhook_url      TEXT,
+    webhook_secret   TEXT,
+    captcha_provider TEXT,
+    captcha_site_key TEXT,
+    captcha_secret_key TEXT,
+    sheets_url       TEXT,
     created_at       TEXT NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS submissions (
@@ -252,6 +287,22 @@ const NEON_SCHEMA_STATEMENTS = [
     whatsapp_status  TEXT,
     telegram_status  TEXT,
     created_at      TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS webhook_logs (
+    id         BIGSERIAL PRIMARY KEY,
+    form_id    BIGINT NOT NULL REFERENCES forms(id),
+    kind       TEXT NOT NULL,
+    url        TEXT NOT NULL,
+    status     TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS form_members (
+    id         BIGSERIAL PRIMARY KEY,
+    form_id    BIGINT NOT NULL REFERENCES forms(id),
+    email      TEXT NOT NULL,
+    user_id    BIGINT REFERENCES users(id),
+    role       TEXT NOT NULL DEFAULT 'viewer',
+    created_at TEXT NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS payments_log (
     id              BIGSERIAL PRIMARY KEY,
@@ -276,6 +327,12 @@ const COLUMN_MIGRATIONS = [
   ['forms', 'telegram_chat_id', 'TEXT'],
   ['forms', 'autoreply_enabled', 'INTEGER NOT NULL DEFAULT 0'],
   ['forms', 'autoreply_message', 'TEXT'],
+  ['forms', 'webhook_url', 'TEXT'],
+  ['forms', 'webhook_secret', 'TEXT'],
+  ['forms', 'captcha_provider', 'TEXT'],
+  ['forms', 'captcha_site_key', 'TEXT'],
+  ['forms', 'captcha_secret_key', 'TEXT'],
+  ['forms', 'sheets_url', 'TEXT'],
   ['submissions', 'attachments_json', 'TEXT'],
   ['submissions', 'autoreply_status', 'TEXT'],
   ['submissions', 'whatsapp_status', 'TEXT'],
@@ -401,29 +458,131 @@ async function deleteForm(id, userId) {
   await execute('DELETE FROM forms WHERE id = ? AND user_id = ?', [id, userId]);
 }
 
+// Authorization (owner or editor) is checked by the caller via formAccess
+// before running this; members are not always the owner, so there is no
+// user_id guard here.
 async function updateFormSettings(
   destEmail,
   whatsappNumber,
   telegramChatId,
   autoreplyEnabled,
   autoreplyMessage,
-  formId,
-  userId
+  formId
 ) {
   await execute(
     `UPDATE forms
        SET dest_email = ?, whatsapp_number = ?, telegram_chat_id = ?,
            autoreply_enabled = ?, autoreply_message = ?
-     WHERE id = ? AND user_id = ?`,
-    [
-      destEmail,
-      whatsappNumber,
-      telegramChatId,
-      autoreplyEnabled,
-      autoreplyMessage,
-      formId,
-      userId,
-    ]
+     WHERE id = ?`,
+    [destEmail, whatsappNumber, telegramChatId, autoreplyEnabled, autoreplyMessage, formId]
+  );
+}
+
+async function updateFormIntegrations(
+  webhookUrl,
+  captchaProvider,
+  captchaSiteKey,
+  captchaSecretKey,
+  sheetsUrl,
+  formId
+) {
+  await execute(
+    `UPDATE forms
+       SET webhook_url = ?, captcha_provider = ?, captcha_site_key = ?,
+           captcha_secret_key = ?, sheets_url = ?
+     WHERE id = ?`,
+    [webhookUrl, captchaProvider, captchaSiteKey, captchaSecretKey, sheetsUrl, formId]
+  );
+}
+
+async function updateWebhookSecret(secret, formId) {
+  await execute('UPDATE forms SET webhook_secret = ? WHERE id = ?', [secret, formId]);
+}
+
+// --- webhook / Sheets delivery log ---
+async function insertWebhookLog(formId, kind, url, status, createdAt) {
+  await execute(
+    'INSERT INTO webhook_logs (form_id, kind, url, status, created_at) VALUES (?, ?, ?, ?, ?)',
+    [formId, kind, url, status, createdAt]
+  );
+}
+
+async function listWebhookLogs(formId, limit = 5) {
+  return queryAll(
+    'SELECT * FROM webhook_logs WHERE form_id = ? ORDER BY id DESC LIMIT ?',
+    [formId, limit]
+  );
+}
+
+async function deleteWebhookLogsByForm(formId) {
+  await execute('DELETE FROM webhook_logs WHERE form_id = ?', [formId]);
+}
+
+// --- team members ---
+// A row starts as a pending invite (user_id NULL) when the invited email has
+// no account yet; activateInvites fills user_id in when that email signs up
+// (or logs in). Roles: 'viewer' (read submissions) or 'editor' (read +
+// change settings). The form owner is not a row here; ownership is forms.user_id.
+async function insertFormMember(formId, email, userId, role, createdAt) {
+  const info = await execute(
+    'INSERT INTO form_members (form_id, email, user_id, role, created_at) VALUES (?, ?, ?, ?, ?)',
+    [formId, email, userId, role, createdAt]
+  );
+  return info.lastInsertRowid;
+}
+
+async function findFormMemberByFormAndUser(formId, userId) {
+  return queryOne('SELECT * FROM form_members WHERE form_id = ? AND user_id = ?', [
+    formId,
+    userId,
+  ]);
+}
+
+async function findFormMemberByFormAndEmail(formId, email) {
+  return queryOne('SELECT * FROM form_members WHERE form_id = ? AND email = ?', [
+    formId,
+    email,
+  ]);
+}
+
+async function listFormMembers(formId) {
+  return queryAll('SELECT * FROM form_members WHERE form_id = ? ORDER BY created_at ASC', [
+    formId,
+  ]);
+}
+
+async function updateFormMemberRole(role, memberId, formId) {
+  await execute('UPDATE form_members SET role = ? WHERE id = ? AND form_id = ?', [
+    role,
+    memberId,
+    formId,
+  ]);
+}
+
+async function deleteFormMember(memberId, formId) {
+  await execute('DELETE FROM form_members WHERE id = ? AND form_id = ?', [memberId, formId]);
+}
+
+async function deleteFormMembersByForm(formId) {
+  await execute('DELETE FROM form_members WHERE form_id = ?', [formId]);
+}
+
+async function activateInvites(userId, email) {
+  await execute('UPDATE form_members SET user_id = ? WHERE email = ? AND user_id IS NULL', [
+    userId,
+    email,
+  ]);
+}
+
+async function listSharedFormsByUser(userId) {
+  return queryAll(
+    `SELECT f.*, fm.role AS member_role, u.email AS owner_email
+       FROM form_members fm
+       JOIN forms f ON f.id = fm.form_id
+       JOIN users u ON u.id = f.user_id
+      WHERE fm.user_id = ?
+      ORDER BY f.created_at DESC`,
+    [userId]
   );
 }
 
@@ -591,8 +750,24 @@ module.exports = {
   findFormByKey,
   deleteForm,
   updateFormSettings,
+  updateFormIntegrations,
+  updateWebhookSecret,
   countSubmissionsForForm,
   countSubmissionsForUserThisMonth,
+  // webhook / Sheets delivery log
+  insertWebhookLog,
+  listWebhookLogs,
+  deleteWebhookLogsByForm,
+  // team members
+  insertFormMember,
+  findFormMemberByFormAndUser,
+  findFormMemberByFormAndEmail,
+  listFormMembers,
+  updateFormMemberRole,
+  deleteFormMember,
+  deleteFormMembersByForm,
+  activateInvites,
+  listSharedFormsByUser,
   // submissions
   insertSubmission,
   listSubmissionsByForm,
