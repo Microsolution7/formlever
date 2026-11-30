@@ -383,3 +383,4 @@ fits some free tiers and not others:
 - Spam scoring beyond the honeypot, CAPTCHA.
 - Admin panel and analytics.
 - Rate limiting is per-process memory, so it resets on restart.
+Deployment refresh.
