@@ -194,12 +194,19 @@ const CSS = `
 
 function layout({ title, user, body }) {
   const nav = user
-    ? `<span class="who">${esc(user.email)}</span>
+    ? `<a href="/features">Features</a>
+       <a href="/templates">Templates</a>
+       <a href="/pricing">Pricing</a>
+       <span class="who">${esc(user.email)}</span>
        <a href="/dashboard">Dashboard</a>
        <form class="inline-btn" method="POST" action="/logout">
          <button class="btn ghost small" type="submit">Log out</button>
        </form>`
-    : `<a href="/login">Log in</a>
+    : `<a href="/features">Features</a>
+       <a href="/templates">Templates</a>
+       <a href="/pricing">Pricing</a>
+       <a href="/#faq">FAQ</a>
+       <a href="/login">Log in</a>
        <a class="btn small" href="/register">Sign up free</a>`;
   return `<!doctype html>
 <html lang="en">
@@ -217,7 +224,7 @@ function layout({ title, user, body }) {
   <main><div class="wrap">${body}</div></main>
   <footer><div class="wrap">
     <span>FormLever · Form endpoints for any website.</span>
-    <span><a href="/pricing">Pricing</a> · <a href="/terms">Terms</a> ·
+    <span><a href="/features">Features</a> · <a href="/templates">Templates</a> · <a href="/pricing">Pricing</a> · <a href="/terms">Terms</a> ·
       <a href="/privacy">Privacy</a> · <a href="/refund">Refund</a></span>
     <span>No backend. No fuss. Just submissions that arrive.</span>
   </div></footer>
@@ -292,21 +299,54 @@ function landingPage({ demoKey, origin, user = null, paddle = null }) {
     <span class="badge">Free to start · No credit card · 2-minute setup</span>
     <h1>Your form works.<br><span class="grad">We handle the backend.</span></h1>
     <p>Point any HTML form at your FormLever endpoint and every submission lands
-       in your inbox and in a clean dashboard. No server to run, no code to maintain.</p>
+       in your inbox and in a clean dashboard. No server to run, no database to
+       maintain, no backend code to write. You build the form, we handle
+       everything that happens after someone presses submit.</p>
     <div class="cta">
       <a class="btn" href="/register">Get your free access key</a>
       <a class="btn ghost" href="#demo">Try the live demo</a>
     </div>
-    <pre><code>&lt;form action="${esc(origin)}/submit/YOUR_ACCESS_KEY" method="POST"&gt;</code></pre>
+    <pre><code>&lt;form action="${esc(origin)}/submit/YOUR_ACCESS_KEY" method="POST"&gt;
+  &lt;input type="text" name="name" required&gt;
+  &lt;input type="email" name="email" required&gt;
+  &lt;textarea name="message"&gt;&lt;/textarea&gt;
+  &lt;button type="submit"&gt;Send&lt;/button&gt;
+&lt;/form&gt;</code></pre>
+    <p class="muted small">That is the whole integration. If your form can post to a URL, it works with FormLever: static sites, WordPress, Webflow, hand-coded HTML, anything.</p>
   </section>
 
+  <h2 style="margin-top:2.6rem">How it works</h2>
+  <p class="muted" style="margin-top:-.3rem">Three steps, about two minutes, and your form is live.</p>
   <section class="steps">
     <div class="step"><div class="num">1</div><h3>Create a form</h3>
-      <p>Sign up and create a form. You get a unique access key and one line to paste.</p></div>
+      <p>Sign up free and create a form in your dashboard. You get a unique access key and the exact snippet to paste. No credit card, no setup calls, no waiting.</p></div>
     <div class="step"><div class="num">2</div><h3>Paste one line</h3>
-      <p>Set your form's action to your endpoint. That really is the whole integration.</p></div>
+      <p>Set your form's action to your FormLever endpoint, as shown above. Keep your own design, your own fields, your own styling. FormLever never touches how your form looks.</p></div>
     <div class="step"><div class="num">3</div><h3>Receive submissions</h3>
-      <p>Every submission is emailed to you and stored in your dashboard, newest first.</p></div>
+      <p>Every submission is emailed to you instantly and stored in your dashboard, newest first. Search it, export it as CSV, or send it on to your other tools automatically.</p></div>
+  </section>
+
+  <h2 style="margin-top:2.6rem">Everything your form backend should do</h2>
+  <p class="muted" style="margin-top:-.3rem">Explained plainly, feature by feature.</p>
+  <section class="steps">
+    <div class="step"><h3>No backend code</h3>
+      <p>Setting up a form backend normally means a server, a mail service and a database. FormLever replaces all of it with one URL. If you can edit a line of HTML, you can run a working contact form.</p></div>
+    <div class="step"><h3>Instant email delivery</h3>
+      <p>The moment a visitor submits, the submission is emailed to the address you choose, with every field laid out clearly. Reply straight from your inbox and the conversation continues like any normal email.</p></div>
+    <div class="step"><h3>A dashboard, so nothing gets lost</h3>
+      <p>Emails get buried. Every submission is also stored in your dashboard, newest first, so a lead is never lost in a spam folder or an overflowing inbox. Export everything to CSV whenever you need it.</p></div>
+    <div class="step"><h3>Spam protection built in</h3>
+      <p>Every form includes a hidden honeypot field that silently drops bots, plus rate limits that stop floods. On Pro you can add Cloudflare Turnstile or Google reCAPTCHA with your own keys for a second layer.</p></div>
+    <div class="step"><h3>File uploads (Pro)</h3>
+      <p>Let visitors attach files to your form: briefs, screenshots, CVs, photos. Files are stored safely with the submission and only you can download them from your dashboard.</p></div>
+    <div class="step"><h3>Auto-reply (Pro)</h3>
+      <p>Send an automatic thank-you email to every person who contacts you, in your own words. Visitors get instant confirmation that their message arrived, and you look responsive even at 3am.</p></div>
+    <div class="step"><h3>Telegram delivery (Pro)</h3>
+      <p>Prefer chat over email? Connect Telegram in two clicks, no bot setup of your own, and every new submission lands in your Telegram the moment it arrives. WhatsApp delivery is included on Pro too.</p></div>
+    <div class="step"><h3>Webhooks and Google Sheets (Pro)</h3>
+      <p>Send every submission to your own systems automatically. Webhooks are signed so you can verify they really came from FormLever, and the Google Sheets option posts each submission as a row in your sheet.</p></div>
+    <div class="step"><h3>Team collaboration (Pro)</h3>
+      <p>Invite teammates by email and share your forms with viewer or editor access, so the person who answers enquiries sees them directly instead of waiting for you to forward emails.</p></div>
   </section>
 
   <section class="card" id="demo">
@@ -328,13 +368,33 @@ function landingPage({ demoKey, origin, user = null, paddle = null }) {
   <p class="muted" style="margin-top:-.3rem">Start free. Upgrade only when your forms get busy.</p>
   <section class="pricing">
     <div class="card plan"><h3>Free</h3><div class="price">$0</div>
-      <ul><li>250 submissions / month</li><li>Email delivery</li><li>Dashboard included</li></ul>
+      <ul><li>250 submissions / month</li><li>Email delivery</li><li>Dashboard included</li><li>Spam protection (honeypot + rate limits)</li><li>CSV export</li></ul>
       <a class="btn ghost" href="/register" style="margin-top:1.2rem">Start free</a></div>
     <div class="card plan featured"><span class="tag">MOST POPULAR</span><h3>Pro</h3>
       <div class="price">$10<span> / month</span></div>
       <p class="muted small" style="margin:.2rem 0 0">or $96 / year</p>
       <ul><li>5,000 submissions / month</li><li>WhatsApp + Telegram delivery</li><li>File uploads</li><li>Autoresponders</li><li>reCAPTCHA &amp; Turnstile</li><li>Webhooks</li><li>Google Sheets</li><li>Team collaboration</li><li>No "Powered by FormLever" badge</li></ul>
       ${upgradeButtons({ user, paddle })}</div>
+  </section>
+
+  <h2 id="faq" style="margin-top:2.6rem">Frequently asked questions</h2>
+  <section class="stack" style="margin-top:1rem">
+    <details class="card" style="padding:1rem 1.2rem"><summary><strong>Is FormLever really free?</strong></summary>
+      <p class="muted" style="margin:.6rem 0 0">Yes. The Free plan gives you 250 submissions a month, email delivery, the dashboard, spam protection and CSV export, forever, with no credit card. Pro exists for busy forms that need more submissions and the advanced delivery options.</p></details>
+    <details class="card" style="padding:1rem 1.2rem"><summary><strong>What happens when I reach my monthly limit?</strong></summary>
+      <p class="muted" style="margin:.6rem 0 0">Your form keeps working visually, but new submissions are paused and the submitter sees a clear message, so nobody is left guessing. Your stored submissions stay in your dashboard. Upgrade to Pro for 5,000 submissions a month, or wait for the counter to reset next month.</p></details>
+    <details class="card" style="padding:1rem 1.2rem"><summary><strong>Is my access key a secret?</strong></summary>
+      <p class="muted" style="margin:.6rem 0 0">No. Your access key sits in your public form HTML by design, like an address people can send to. It can only deliver submissions to you, it cannot read your data or change your account. Spam protection and rate limits guard it against abuse.</p></details>
+    <details class="card" style="padding:1rem 1.2rem"><summary><strong>Where do my submissions go?</strong></summary>
+      <p class="muted" style="margin:.6rem 0 0">Three places, depending on your plan: your email inbox, your FormLever dashboard where they are stored and searchable, and on Pro also to Telegram or WhatsApp, a webhook, or a Google Sheet. You can export everything as CSV at any time.</p></details>
+    <details class="card" style="padding:1rem 1.2rem"><summary><strong>How does Telegram delivery work?</strong></summary>
+      <p class="muted" style="margin:.6rem 0 0">Open your form's settings, press Connect Telegram, and press Start in our bot. That is it, you never create a bot or copy a chat ID. From then on every submission arrives in your Telegram instantly.</p></details>
+    <details class="card" style="padding:1rem 1.2rem"><summary><strong>Does it work with my website builder?</strong></summary>
+      <p class="muted" style="margin:.6rem 0 0">Yes. If you can edit a form's action URL or paste a block of HTML, FormLever works: static HTML sites, WordPress, Webflow, Wix custom code, site generators like Hugo and Jekyll, and every other stack. Your design stays exactly as it is.</p></details>
+    <details class="card" style="padding:1rem 1.2rem"><summary><strong>Can I cancel Pro anytime?</strong></summary>
+      <p class="muted" style="margin:.6rem 0 0">Yes. Cancel in one step and Pro stays active until the end of the period you already paid for. There is a full refund within 14 days of your first purchase, no questions asked. Payments are handled by Paddle, our merchant of record, so your card details never touch our servers.</p></details>
+    <details class="card" style="padding:1rem 1.2rem"><summary><strong>Do you sell or share my data?</strong></summary>
+      <p class="muted" style="margin:.6rem 0 0">No. Your submissions belong to you. We store them only to deliver and display them to you, and we never sell or share them with third parties. The full detail is in our Privacy Policy.</p></details>
   </section>
   ${paddleScript(paddle, user)}`;
   return layout({ title: 'Form endpoints for any website', user, body });
@@ -954,10 +1014,181 @@ function refundPage({ user = null } = {}) {
   });
 }
 
+// --- Features page -----------------------------------------------------------
+
+function featuresPage({ user = null }) {
+  const body = `
+  <section class="hero" style="text-align:left">
+    <span class="badge">Features</span>
+    <h1>Everything FormLever does,<br><span class="grad">explained properly.</span></h1>
+    <p>FormLever is a complete form backend for any website. You paste one line of
+       HTML, and everything after the submit button is handled: delivery, storage,
+       spam protection and integrations. Here is every feature, in plain words.</p>
+    <div class="cta">
+      <a class="btn" href="/register">Start free</a>
+      <a class="btn ghost" href="/pricing">See pricing</a>
+    </div>
+  </section>
+
+  <section class="steps">
+    <div class="step"><h3>No backend code</h3>
+      <p>A working contact form normally needs a server, a database and a mail service, plus someone to maintain all three. FormLever replaces the whole stack with one URL. Paste it into your form's action attribute and submissions simply start arriving. No PHP, no serverless functions, no deployment pipelines.</p></div>
+    <div class="step"><h3>Instant email delivery</h3>
+      <p>Every submission is emailed to you the moment it arrives, with each field clearly labelled, so a message from your website reads like a normal email, because it is one. Hit reply and you are talking to your visitor directly. Set a different destination address per form if a team inbox should receive them instead.</p></div>
+    <div class="step"><h3>Dashboard and storage</h3>
+      <p>Email alone is fragile: messages land in spam, inboxes overflow, threads get deleted. FormLever also stores every submission in your dashboard, newest first, where you can read, search and manage them any time. Nothing a customer sends you is ever only in one place.</p></div>
+    <div class="step"><h3>Spam protection built in</h3>
+      <p>Every form ships with a hidden honeypot field that real visitors never see and bots always fill, so bot submissions are dropped silently. Rate limits stop one source from flooding your form. On Pro, add Cloudflare Turnstile or Google reCAPTCHA with your own keys for a second, visible layer of protection.</p></div>
+    <div class="step"><h3>File uploads (Pro)</h3>
+      <p>Ask visitors for the files the conversation actually needs: a brief for a quote, a photo of the problem, a CV for a job application. Attachments are stored safely with the submission, and only you can download them from your dashboard. Executable files are rejected automatically.</p></div>
+    <div class="step"><h3>Auto-reply (Pro)</h3>
+      <p>The minutes after someone contacts you decide whether they also contact your competitor. Auto-reply sends your own thank-you message to the visitor instantly, confirming their message arrived and telling them when to expect a real answer. You write it once, it works at 3am too.</p></div>
+    <div class="step"><h3>Telegram delivery (Pro)</h3>
+      <p>If your business runs on chat, email is the slowest place a lead can land. Connect Telegram from your form settings with two clicks, no bot of your own to create and no chat ID to hunt for, and every new submission appears in your Telegram the second it is sent.</p></div>
+    <div class="step"><h3>WhatsApp delivery (Pro)</h3>
+      <p>Pro also includes WhatsApp delivery, so new enquiries can reach the phone you actually look at. For many small businesses this is the difference between answering in five minutes and answering tomorrow.</p></div>
+    <div class="step"><h3>Webhooks (Pro)</h3>
+      <p>Connect FormLever to the rest of your stack. Every submission can be posted as JSON to your own URL, signed with HMAC so your system can verify it genuinely came from FormLever. Every delivery attempt is logged, so you can see exactly what was sent and whether it arrived.</p></div>
+    <div class="step"><h3>Google Sheets (Pro)</h3>
+      <p>Prefer a spreadsheet to a dashboard? FormLever can append every submission as a new row in your Google Sheet, using a small script you paste once with our guided setup. Your enquiries collect themselves in the sheet your team already uses.</p></div>
+    <div class="step"><h3>Team collaboration (Pro)</h3>
+      <p>Invite teammates by email and share any form with viewer or editor access. The colleague who answers enquiries sees them the moment they arrive, instead of waiting for forwarded emails. Invites activate automatically when your teammate signs up.</p></div>
+    <div class="step"><h3>CSV export</h3>
+      <p>Your data is yours. Export any form's submissions as a CSV file whenever you like, for your CRM, your records, or your accountant. No lock-in, no export fees, no asking support for permission.</p></div>
+    <div class="step"><h3>Your design, untouched</h3>
+      <p>FormLever is a backend, not a form builder that forces its styling on your site. Your form keeps your HTML, your CSS and your brand. If it can post to a URL, it works with FormLever: static sites, WordPress, Webflow, site generators, and hand-coded pages alike.</p></div>
+    <div class="step"><h3>Privacy, plainly</h3>
+      <p>We store your submissions only to deliver and display them to you. We never sell them, share them with advertisers, or read them for marketing. Your access key is public by design and can only send submissions to you, never read anything back.</p></div>
+  </section>
+
+  <section class="card" style="margin-top:2.2rem">
+    <h2>Free forever. Upgrade when you grow.</h2>
+    <p class="muted">Free gives you 250 submissions a month, email delivery, the dashboard, spam protection and CSV export. Pro gives you 5,000 submissions, every delivery channel and integration above, and removes the "Powered by FormLever" badge.</p>
+    <a class="btn" href="/register" style="margin-top:.8rem">Create your free account</a>
+  </section>`;
+  return layout({ title: 'Features', user, body });
+}
+
+// --- Templates page ----------------------------------------------------------
+
+function tplCode(origin, inner) {
+  return `<pre><code>&lt;form action="${esc(origin)}/submit/YOUR_ACCESS_KEY" method="POST"&gt;
+${inner}
+&lt;/form&gt;</code></pre>`;
+}
+
+function templatesPage({ origin, user = null }) {
+  const body = `
+  <section class="hero" style="text-align:left">
+    <span class="badge">Templates</span>
+    <h1>Ready-made form templates,<br><span class="grad">copy, paste, done.</span></h1>
+    <p>Every template below is complete, working HTML. Paste it into your page,
+       replace YOUR_ACCESS_KEY with the key from your dashboard, and submissions
+       start arriving in your inbox. Style them however you like, the fields and
+       the names are what matter. Two hidden fields appear in most templates:
+       _subject sets the subject of the email you receive, and _honey is the
+       invisible spam trap. Leave both exactly as they are.</p>
+    <div class="cta">
+      <a class="btn" href="/register">Get your free access key</a>
+      <a class="btn ghost" href="/features">See all features</a>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>1. Simple contact form</h2>
+    <p class="muted">The classic. Name, email and a message, for any "Contact us" page.</p>
+    ${tplCode(origin, `  &lt;input type="hidden" name="_subject" value="New message from your website"&gt;
+  &lt;input type="text" name="name" placeholder="Your name" required&gt;
+  &lt;input type="email" name="email" placeholder="Your email" required&gt;
+  &lt;textarea name="message" placeholder="How can we help?" required&gt;&lt;/textarea&gt;
+  &lt;input type="checkbox" name="_honey" style="display:none"&gt;
+  &lt;button type="submit"&gt;Send message&lt;/button&gt;`)}
+  </section>
+
+  <section class="card" style="margin-top:1.4rem">
+    <h2>2. Quote request form</h2>
+    <p class="muted">For builders, plumbers, electricians and every trade that prices work per job. Asks for the phone number and the details you need to price the work, so the first reply can already contain a number.</p>
+    ${tplCode(origin, `  &lt;input type="hidden" name="_subject" value="New quote request"&gt;
+  &lt;input type="text" name="name" placeholder="Full name" required&gt;
+  &lt;input type="tel" name="phone" placeholder="Phone number" required&gt;
+  &lt;select name="service"&gt;
+    &lt;option&gt;New installation&lt;/option&gt;
+    &lt;option&gt;Repair&lt;/option&gt;
+    &lt;option&gt;Maintenance&lt;/option&gt;
+    &lt;option&gt;Something else&lt;/option&gt;
+  &lt;/select&gt;
+  &lt;textarea name="details" placeholder="Tell us about the job" required&gt;&lt;/textarea&gt;
+  &lt;input type="checkbox" name="_honey" style="display:none"&gt;
+  &lt;button type="submit"&gt;Request my quote&lt;/button&gt;`)}
+  </section>
+
+  <section class="card" style="margin-top:1.4rem">
+    <h2>3. Appointment booking form</h2>
+    <p class="muted">For clinics, salons, consultants and anyone who sells time. The visitor picks a date, you confirm by replying to the email.</p>
+    ${tplCode(origin, `  &lt;input type="hidden" name="_subject" value="New appointment request"&gt;
+  &lt;input type="text" name="name" placeholder="Full name" required&gt;
+  &lt;input type="tel" name="phone" placeholder="Phone number" required&gt;
+  &lt;input type="date" name="preferred_date" required&gt;
+  &lt;input type="time" name="preferred_time"&gt;
+  &lt;textarea name="notes" placeholder="Anything we should know?"&gt;&lt;/textarea&gt;
+  &lt;input type="checkbox" name="_honey" style="display:none"&gt;
+  &lt;button type="submit"&gt;Book appointment&lt;/button&gt;`)}
+  </section>
+
+  <section class="card" style="margin-top:1.4rem">
+    <h2>4. Newsletter signup</h2>
+    <p class="muted">One field, zero friction. The _redirect field sends the visitor to your own thank-you page after they subscribe, instead of a generic confirmation.</p>
+    ${tplCode(origin, `  &lt;input type="hidden" name="_subject" value="New newsletter subscriber"&gt;
+  &lt;input type="hidden" name="_redirect" value="https://yourwebsite.com/thanks"&gt;
+  &lt;input type="email" name="email" placeholder="Your email address" required&gt;
+  &lt;input type="checkbox" name="_honey" style="display:none"&gt;
+  &lt;button type="submit"&gt;Subscribe&lt;/button&gt;`)}
+  </section>
+
+  <section class="card" style="margin-top:1.4rem">
+    <h2>5. Job application form (Pro)</h2>
+    <p class="muted">Collect applications with the CV attached. File uploads are a Pro feature, and the form needs enctype="multipart/form-data" for the attachment to travel with the submission.</p>
+    <pre><code>&lt;form action="${esc(origin)}/submit/YOUR_ACCESS_KEY" method="POST" enctype="multipart/form-data"&gt;
+  &lt;input type="hidden" name="_subject" value="New job application"&gt;
+  &lt;input type="text" name="name" placeholder="Full name" required&gt;
+  &lt;input type="email" name="email" placeholder="Email" required&gt;
+  &lt;input type="text" name="position" placeholder="Position applied for" required&gt;
+  &lt;input type="file" name="cv"&gt;
+  &lt;input type="checkbox" name="_honey" style="display:none"&gt;
+  &lt;button type="submit"&gt;Send application&lt;/button&gt;
+&lt;/form&gt;</code></pre>
+  </section>
+
+  <section class="card" style="margin-top:1.4rem">
+    <h2>6. Feedback form</h2>
+    <p class="muted">Ask customers how you did while the experience is fresh. Ratings arrive as plain text in the email and the dashboard, ready to read at a glance.</p>
+    ${tplCode(origin, `  &lt;input type="hidden" name="_subject" value="New customer feedback"&gt;
+  &lt;input type="text" name="name" placeholder="Your name"&gt;
+  &lt;select name="rating"&gt;
+    &lt;option&gt;Excellent&lt;/option&gt;
+    &lt;option&gt;Good&lt;/option&gt;
+    &lt;option&gt;Okay&lt;/option&gt;
+    &lt;option&gt;Poor&lt;/option&gt;
+  &lt;/select&gt;
+  &lt;textarea name="comments" placeholder="What should we know?"&gt;&lt;/textarea&gt;
+  &lt;input type="checkbox" name="_honey" style="display:none"&gt;
+  &lt;button type="submit"&gt;Send feedback&lt;/button&gt;`)}
+  </section>
+
+  <section class="card" style="margin-top:1.4rem">
+    <h2>Make every template yours</h2>
+    <p class="muted">Rename fields, add your own, remove what you do not need. Whatever fields your form sends, FormLever delivers, labelled with the names you chose. Add a file input on Pro for uploads, a _redirect hidden field for your own thank-you page, and _subject to keep your inbox organised.</p>
+    <a class="btn" href="/register" style="margin-top:.6rem">Create your free account</a>
+  </section>`;
+  return layout({ title: 'Form templates', user, body });
+}
+
 module.exports = {
   esc,
   layout,
   landingPage,
+  featuresPage,
+  templatesPage,
   pricingPage,
   termsPage,
   privacyPage,

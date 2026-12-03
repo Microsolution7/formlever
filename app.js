@@ -198,6 +198,17 @@ async function handle(req, res) {
       paddle: paddle.checkoutForClient(),
     }));
   }
+  if (method === 'GET' && path === '/features') {
+    const currentUser = await auth.userFromRequest(req);
+    return send(res, 200, views.featuresPage({ user: currentUser }));
+  }
+  if (method === 'GET' && path === '/templates') {
+    const currentUser = await auth.userFromRequest(req);
+    return send(res, 200, views.templatesPage({
+      origin: originOf(req),
+      user: currentUser,
+    }));
+  }
   if (method === 'GET' && path === '/terms') {
     const currentUser = await auth.userFromRequest(req);
     return send(res, 200, views.termsPage({ user: currentUser }));
