@@ -197,6 +197,7 @@ function layout({ title, user, body }) {
     ? `<a href="/features">Features</a>
        <a href="/templates">Templates</a>
        <a href="/pricing">Pricing</a>
+       <a href="/docs">Docs</a>
        <span class="who">${esc(user.email)}</span>
        <a href="/dashboard">Dashboard</a>
        <form class="inline-btn" method="POST" action="/logout">
@@ -205,6 +206,7 @@ function layout({ title, user, body }) {
     : `<a href="/features">Features</a>
        <a href="/templates">Templates</a>
        <a href="/pricing">Pricing</a>
+       <a href="/docs">Docs</a>
        <a href="/#faq">FAQ</a>
        <a href="/login">Log in</a>
        <a class="btn small" href="/register">Sign up free</a>`;
@@ -224,7 +226,7 @@ function layout({ title, user, body }) {
   <main><div class="wrap">${body}</div></main>
   <footer><div class="wrap">
     <span>FormLever · Form endpoints for any website.</span>
-    <span><a href="/features">Features</a> · <a href="/templates">Templates</a> · <a href="/pricing">Pricing</a> · <a href="/terms">Terms</a> ·
+    <span><a href="/features">Features</a> · <a href="/templates">Templates</a> · <a href="/pricing">Pricing</a> · <a href="/docs">Docs</a> · <a href="/integrations">Integrations</a> · <a href="/alternatives">Alternatives</a> · <a href="/platforms">Platforms</a> · <a href="/terms">Terms</a> ·
       <a href="/privacy">Privacy</a> · <a href="/refund">Refund</a></span>
     <span>No backend. No fuss. Just submissions that arrive.</span>
   </div></footer>
@@ -795,14 +797,17 @@ function messagePage({ title, message, user = null }) {
 // Public pages linked from the shared footer (Paddle's seller verification
 // requires them to exist and be reachable from the website).
 
+// --- Pricing page (expanded: comparison table + FAQ) -------------------------
+
 function pricingPage({ user = null, paddle = null }) {
   const body = `
   <h2 style="font-size:1.9rem;letter-spacing:-.02em;margin-top:.6rem">Pricing</h2>
   <p class="muted" style="margin-top:-.3rem">Start free. Upgrade only when your forms get busy.
-     Prices are in USD and paid plans are billed through Paddle.</p>
+     Prices are in USD and paid plans are billed through Paddle, our merchant of record,
+     so your payment is handled securely and your invoice comes from Paddle.</p>
   <section class="pricing">
     <div class="card plan"><h3>Free</h3><div class="price">$0</div>
-      <ul><li>250 submissions / month</li><li>Email delivery</li><li>Dashboard included</li></ul>
+      <ul><li>250 submissions / month</li><li>Email delivery</li><li>Dashboard included</li><li>Spam protection (honeypot + rate limits)</li><li>CSV export</li></ul>
       <a class="btn ghost" href="/register" style="margin-top:1.2rem">Start free</a></div>
     <div class="card plan featured"><span class="tag">MOST POPULAR</span><h3>Pro</h3>
       <div class="price">$10<span> / month</span></div>
@@ -810,34 +815,150 @@ function pricingPage({ user = null, paddle = null }) {
       <ul><li>5,000 submissions / month</li><li>WhatsApp + Telegram delivery</li><li>File uploads</li><li>Autoresponders</li><li>reCAPTCHA &amp; Turnstile</li><li>Webhooks</li><li>Google Sheets</li><li>Team collaboration</li><li>No "Powered by FormLever" badge</li></ul>
       ${upgradeButtons({ user, paddle })}</div>
   </section>
-  <p class="muted small">Paid plans are billed in advance and renew until cancelled. You can cancel
-     at any time; see the <a href="/refund">Refund Policy</a> for how refunds work.</p>
+
+  <h2 style="margin-top:2.6rem">Free vs Pro, the full comparison</h2>
+  <div class="card" style="padding:0;overflow-x:auto">
+  <table style="width:100%;border-collapse:collapse;min-width:520px">
+    <thead><tr><th style="text-align:left">Feature</th><th>Free</th><th>Pro</th></tr></thead>
+    <tbody>
+      <tr><td>Submissions per month</td><td>250</td><td>5,000</td></tr>
+      <tr><td>Email delivery</td><td>Yes</td><td>Yes</td></tr>
+      <tr><td>Dashboard and submission storage</td><td>Yes</td><td>Yes</td></tr>
+      <tr><td>Spam protection (honeypot + rate limits)</td><td>Yes</td><td>Yes</td></tr>
+      <tr><td>CSV export</td><td>Yes</td><td>Yes</td></tr>
+      <tr><td>Telegram delivery</td><td>No</td><td>Yes</td></tr>
+      <tr><td>WhatsApp delivery</td><td>No</td><td>Yes</td></tr>
+      <tr><td>File uploads (up to 10 MB per file)</td><td>No</td><td>Yes</td></tr>
+      <tr><td>Auto-reply to visitors</td><td>No</td><td>Yes</td></tr>
+      <tr><td>Webhooks (signed, with delivery logs)</td><td>No</td><td>Yes</td></tr>
+      <tr><td>Google Sheets delivery</td><td>No</td><td>Yes</td></tr>
+      <tr><td>Turnstile and reCAPTCHA (your own keys)</td><td>No</td><td>Yes</td></tr>
+      <tr><td>Team collaboration (viewer and editor roles)</td><td>No</td><td>Yes</td></tr>
+      <tr><td>"Powered by FormLever" badge</td><td>Shown</td><td>Removed</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2 style="margin-top:2.6rem">Pricing questions</h2>
+  <section class="stack" style="margin-top:1rem">
+    <details class="card" style="padding:1rem 1.2rem"><summary><strong>Is the Free plan really free forever?</strong></summary>
+      <p class="muted" style="margin:.6rem 0 0">Yes. 250 submissions a month, email delivery, the dashboard and spam protection, with no credit card and no expiry date. It is a real plan, not a trial.</p></details>
+    <details class="card" style="padding:1rem 1.2rem"><summary><strong>What counts as one submission?</strong></summary>
+      <p class="muted" style="margin:.6rem 0 0">One person pressing submit on one of your forms. Spam dropped by the honeypot and rate limits does not eat into your allowance in spirit, we built those filters exactly so bots do not spend your quota.</p></details>
+    <details class="card" style="padding:1rem 1.2rem"><summary><strong>What happens if I pass 250 submissions on Free?</strong></summary>
+      <p class="muted" style="margin:.6rem 0 0">New submissions pause and the visitor sees a clear message. Everything already stored stays in your dashboard. Upgrade for 5,000 a month, or wait for the monthly reset.</p></details>
+    <details class="card" style="padding:1rem 1.2rem"><summary><strong>How do I pay, and is it secure?</strong></summary>
+      <p class="muted" style="margin:.6rem 0 0">Payments are handled by Paddle, our merchant of record. Paddle takes your payment, handles taxes and sends your invoice. Your card details never touch FormLever's servers.</p></details>
+    <details class="card" style="padding:1rem 1.2rem"><summary><strong>Can I cancel anytime?</strong></summary>
+      <p class="muted" style="margin:.6rem 0 0">Yes, in one step, and Pro stays active until the end of the period you paid for. No retention calls, no cancellation maze.</p></details>
+    <details class="card" style="padding:1rem 1.2rem"><summary><strong>What is the refund policy?</strong></summary>
+      <p class="muted" style="margin:.6rem 0 0">Full refund within 14 days of your first purchase, no questions asked. Renewals are refundable within 7 days if the plan went unused. The full wording is in our Refund Policy.</p></details>
+  </section>
+  <p class="muted small" style="margin-top:1.4rem">Paid plans are billed in advance and renew until cancelled. See the <a href="/refund">Refund Policy</a> for how refunds work.</p>
   ${paddleScript(paddle, user)}`;
   return layout({ title: 'Pricing', user, body });
 }
 
-// Renders a plain policy page: a heading, an optional intro line, then
-// sections of <h3> + paragraphs. Paragraph strings are trusted static
-// content written in this file (they may contain links and lists); nothing
-// user-supplied ever reaches them.
-function legalPage({ title, user = null, intro, sections }) {
-  const sectionsHtml = sections
-    .map(
-      (s) =>
-        `<h3>${esc(s.heading)}</h3>${s.paragraphs.map((p) => `<p>${p}</p>`).join('')}`
-    )
-    .join('');
+// --- Docs page ---------------------------------------------------------------
+
+function docsPage({ origin, user = null }) {
   const body = `
-  <div class="legal">
-    <h2 style="font-size:1.9rem;letter-spacing:-.02em;margin-top:.6rem">${esc(title)}</h2>
-    ${intro ? `<p class="muted">${esc(intro)}</p>` : ''}
-    ${sectionsHtml}
-  </div>`;
-  return layout({ title, user, body });
+  <section class="hero" style="text-align:left">
+    <span class="badge">Docs</span>
+    <h1>FormLever documentation</h1>
+    <p>Everything you need to connect a form and run it well: setup, the form
+       options reference, spam protection, every Pro feature, and what to do
+       when something does not work.</p>
+  </section>
+
+  <section class="card" id="getting-started">
+    <h2>Getting started</h2>
+    <p><strong>1. Create your account.</strong> Sign up free with your email. No credit card.</p>
+    <p><strong>2. Create a form.</strong> In your dashboard, create a form and give it the destination email where submissions should land. You get a unique access key.</p>
+    <p><strong>3. Paste the snippet.</strong> Point your HTML form at your endpoint:</p>
+    <pre><code>&lt;form action="${esc(origin)}/submit/YOUR_ACCESS_KEY" method="POST"&gt;
+  &lt;input type="text" name="name" required&gt;
+  &lt;input type="email" name="email" required&gt;
+  &lt;textarea name="message"&gt;&lt;/textarea&gt;
+  &lt;button type="submit"&gt;Send&lt;/button&gt;
+&lt;/form&gt;</code></pre>
+    <p><strong>4. Test it.</strong> Submit the form once yourself. The submission appears in your dashboard and in your inbox within seconds.</p>
+    <p class="muted">Your form can also post JSON instead of a classic form post, which is how most JavaScript front ends send it. Both arrive the same way.</p>
+  </section>
+
+  <section class="card" style="margin-top:1.4rem" id="access-key">
+    <h2>Your access key</h2>
+    <p>Your access key lives in your form's public HTML, and that is safe by design. It works like a postal address: anyone can send a submission to it, but nobody can read your submissions, change your settings, or touch your account with it. Spam filters and rate limits guard it against abuse.</p>
+  </section>
+
+  <section class="card" style="margin-top:1.4rem" id="options">
+    <h2>Form options reference</h2>
+    <p>Add these hidden fields inside your form to control what happens on submit:</p>
+    <table style="width:100%;border-collapse:collapse">
+      <thead><tr><th style="text-align:left">Field</th><th style="text-align:left">What it does</th></tr></thead>
+      <tbody>
+        <tr><td><code>_subject</code></td><td>Sets the subject line of the email you receive, so your inbox stays organised per form.</td></tr>
+        <tr><td><code>_redirect</code></td><td>After a successful submit, the visitor is sent to this URL, your own thank-you page, instead of the default confirmation.</td></tr>
+        <tr><td><code>_honey</code></td><td>The honeypot spam trap. Render it hidden; humans never fill it, bots do, and those submissions are dropped silently.</td></tr>
+      </tbody>
+    </table>
+    <p style="margin-top:1rem">Every other field is yours: whatever names you give your inputs are the labels you will see in the email and the dashboard. Add a file input for uploads (Pro) and remember <code>enctype="multipart/form-data"</code> on the form tag.</p>
+  </section>
+
+  <section class="card" style="margin-top:1.4rem" id="spam">
+    <h2>Spam protection</h2>
+    <p>Three layers. First, the honeypot field above drops bots without any visitor ever seeing a challenge. Second, rate limits cap how fast one source can submit, so floods bounce off. Third, on Pro, you can require Cloudflare Turnstile or Google reCAPTCHA with your own site keys: paste the keys in your form settings and FormLever verifies every submission with the provider before accepting it.</p>
+  </section>
+
+  <section class="card" style="margin-top:1.4rem" id="delivery">
+    <h2>Where submissions go</h2>
+    <p>Every accepted submission is emailed to your form's destination address and stored in your dashboard, newest first. From the dashboard you can read, search and export submissions as CSV. On Pro, submissions can also flow onward automatically: to Telegram or WhatsApp, to a webhook, or into a Google Sheet, all set per form.</p>
+  </section>
+
+  <section class="card" style="margin-top:1.4rem" id="telegram">
+    <h2>Telegram delivery (Pro)</h2>
+    <p>Open your form's settings and press Connect Telegram. You are taken to our bot; press Start there. Done. There is no bot of your own to create and no chat ID to copy. Every new submission now arrives in your Telegram instantly. Disconnect any time from the same settings page.</p>
+  </section>
+
+  <section class="card" style="margin-top:1.4rem" id="sheets">
+    <h2>Google Sheets (Pro)</h2>
+    <p>Your form page contains a guided setup: copy the small Apps Script we provide into your sheet's script editor, deploy it as a web app, and paste the URL back into FormLever. From then on, every submission is appended as a row in your sheet. Delivery attempts are logged on the form page.</p>
+  </section>
+
+  <section class="card" style="margin-top:1.4rem" id="webhooks">
+    <h2>Webhooks (Pro)</h2>
+    <p>Set a webhook URL per form and FormLever posts every submission to it as JSON:</p>
+    <pre><code>{
+  "form_id": 12,
+  "form_name": "Contact",
+  "submission_id": 481,
+  "submitted_at": "2026-12-03T10:15:00Z",
+  "data": { "name": "Jane", "email": "jane@example.com", "message": "Hello" }
+}</code></pre>
+    <p>Requests carry an <code>X-FormLever-Signature</code> header: an HMAC-SHA256 signature of the body using your form's signing secret, shown once when you save the webhook. Verify it on your side before trusting a delivery. Attempts are logged per form, with the response status.</p>
+  </section>
+
+  <section class="card" style="margin-top:1.4rem" id="teams">
+    <h2>Team collaboration (Pro)</h2>
+    <p>Invite a teammate by email from the form page and choose a role: viewers can read submissions, editors can also change settings. If they do not have an account yet, the invite waits and activates automatically when they sign up with that email. Only the form's owner can delete a form.</p>
+  </section>
+
+  <section class="card" style="margin-top:1.4rem" id="limits">
+    <h2>Plans and limits</h2>
+    <p>Free allows 250 submissions a month; Pro allows 5,000. When a form passes its monthly limit, new submissions pause and the visitor sees a clear message rather than a broken form. Stored submissions are never deleted by the limit. Uploads are capped at 10 MB per file and 5 files per submission, and executable file types are rejected.</p>
+  </section>
+
+  <section class="card" style="margin-top:1.4rem" id="troubleshooting">
+    <h2>Troubleshooting</h2>
+    <p><strong>My form does nothing when submitted.</strong> Check the action URL: it must be your endpoint with your real access key, and the method must be POST.</p>
+    <p><strong>The submission is not in my inbox.</strong> Look in the dashboard first. If it is there, the email was filtered on your side; check spam and add FormLever to your contacts. If it is not in the dashboard either, the submit never reached us, which points back to the form code.</p>
+    <p><strong>Visitors see a limit message.</strong> The form has used its monthly submissions. Upgrade to Pro or wait for the reset at the start of next month.</p>
+    <p><strong>A file upload was rejected.</strong> Files are limited to 10 MB, and executable types are blocked for safety. Compress the file or ask for a different format.</p>
+    <p><strong>Still stuck?</strong> Create a free account and use the live demo form on the homepage to compare against your code; nine times out of ten the difference is the answer.</p>
+  </section>`;
+  return layout({ title: 'Documentation', user, body });
 }
 
-const CONTACT_EMAIL = 'microsolution747@gmail.com';
-const contactLine = `Email us at <a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a>.`;
 
 function termsPage({ user = null } = {}) {
   return legalPage({
@@ -1183,6 +1304,271 @@ function templatesPage({ origin, user = null }) {
   return layout({ title: 'Form templates', user, body });
 }
 
+// --- Integrations pages ------------------------------------------------------
+
+const INTEGRATIONS = {
+  telegram: {
+    name: 'Telegram',
+    title: 'Form submissions, straight to your Telegram',
+    intro: 'Email is where leads go to wait. Telegram is where you actually are. With FormLever Pro, every new form submission lands in your Telegram the moment a visitor presses submit, so a quote request gets answered in minutes, not tomorrow.',
+    steps: [
+      'Open your form in the FormLever dashboard and find the Telegram section in its settings.',
+      'Press Connect Telegram. You are taken to the FormLever bot.',
+      'Press Start in the bot. That is the whole setup: no bot of your own, no chat ID to find and copy.',
+      'Submit a test entry on your form and watch it arrive in Telegram.',
+    ],
+    notes: 'Delivery is per form, so your sales form can ping you while your feedback form stays email only. Disconnect from the same settings page whenever you like. Telegram delivery is a Pro feature and works alongside email and dashboard storage, never instead of them, so nothing is ever only in a chat thread.',
+  },
+  whatsapp: {
+    name: 'WhatsApp',
+    title: 'Form submissions on WhatsApp',
+    intro: 'For many small businesses, WhatsApp is the real inbox. FormLever Pro can deliver every new submission to WhatsApp, so the enquiry reaches the phone in your pocket with the customer details already in the message.',
+    steps: [
+      'Upgrade to Pro and open your form in the dashboard.',
+      'In the form settings, enable WhatsApp delivery and confirm the number that should receive submissions.',
+      'Send a test submission from your website and check it arrives on WhatsApp.',
+    ],
+    notes: 'WhatsApp delivery sits alongside email, Telegram, webhooks and the dashboard, so you can reach yourself wherever you work. It is a Pro feature, included in the same $10 a month as every other delivery channel.',
+  },
+  'google-sheets': {
+    name: 'Google Sheets',
+    title: 'Every submission, a new row in your sheet',
+    intro: 'If your team already lives in a spreadsheet, meet them there. FormLever Pro appends every form submission as a new row in your Google Sheet, using your own sheet and a small script you control.',
+    steps: [
+      'Open your form in the dashboard and find the Google Sheets section.',
+      'Follow the guided setup: paste the Apps Script we provide into your sheet, deploy it as a web app.',
+      'Paste the web app URL back into FormLever and save.',
+      'Submit a test entry and see it appear as a row in your sheet.',
+    ],
+    notes: 'The sheet is yours, created under your own Google account, and FormLever only ever appends rows through the script you deployed. Delivery attempts are logged on the form page, so a silent failure never stays silent.',
+  },
+  webhooks: {
+    name: 'Webhooks',
+    title: 'Send every submission to your own systems',
+    intro: 'A webhook turns a form submission into an event your other tools can react to: create a CRM record, post to your server, trigger an automation. FormLever Pro posts every submission as signed JSON to any URL you give it.',
+    steps: [
+      'Open your form in the dashboard and find the Webhooks section.',
+      'Paste your endpoint URL and save. Your signing secret is shown once; store it safely.',
+      'Submit a test entry and check your endpoint received the JSON payload.',
+      'Verify the X-FormLever-Signature header on your side before trusting deliveries.',
+    ],
+    notes: 'Payloads include the form ID, the submission ID, the timestamp and every field the visitor sent. Every delivery attempt is logged with its response status, and signatures are HMAC-SHA256 over the exact request body.',
+  },
+};
+
+function integrationsPage({ user = null }) {
+  const cards = Object.entries(INTEGRATIONS)
+    .map(([slug, i]) => `<div class="step"><h3><a href="/integrations/${slug}">${i.name}</a></h3><p>${esc(i.intro.split('.')[0])}.</p></div>`)
+    .join('');
+  const body = `
+  <section class="hero" style="text-align:left">
+    <span class="badge">Integrations</span>
+    <h1>Submissions go where<br><span class="grad">your work already happens.</span></h1>
+    <p>Every submission is emailed to you and stored in your dashboard on every
+       plan. On Pro, submissions also flow onward automatically: to your chat
+       apps, your spreadsheet, or your own systems.</p>
+  </section>
+  <section class="steps">${cards}</section>
+  <section class="card" style="margin-top:2.2rem">
+    <h2>Built in, on every plan</h2>
+    <p class="muted">Email delivery and the dashboard need no setup at all, and CSV export is always one click away. Integrations add reach, never lock your data in: everything a submission touches stays visible in your dashboard.</p>
+    <a class="btn" href="/register" style="margin-top:.6rem">Start free</a>
+  </section>`;
+  return layout({ title: 'Integrations', user, body });
+}
+
+function integrationPage({ slug, user = null }) {
+  const i = INTEGRATIONS[slug];
+  if (!i) return null;
+  const steps = i.steps.map((s, n) => `<p><strong>${n + 1}.</strong> ${esc(s)}</p>`).join('');
+  const body = `
+  <section class="hero" style="text-align:left">
+    <span class="badge">Integration · ${esc(i.name)}</span>
+    <h1>${esc(i.title)}</h1>
+    <p>${esc(i.intro)}</p>
+    <div class="cta">
+      <a class="btn" href="/register">Start free, upgrade when ready</a>
+      <a class="btn ghost" href="/integrations">All integrations</a>
+    </div>
+  </section>
+  <section class="card">
+    <h2>How to set it up</h2>
+    ${steps}
+    <p class="muted" style="margin-top:1rem">${esc(i.notes)}</p>
+  </section>`;
+  return layout({ title: `${i.name} integration`, user, body });
+}
+
+// --- Alternatives pages ------------------------------------------------------
+
+const ALTERNATIVES = {
+  web3forms: {
+    name: 'Web3Forms',
+    intro: 'Web3Forms is a solid, popular form backend, and if it serves you well, keep it. People usually look for an alternative for three reasons: they want their enquiries on WhatsApp, they want a proper dashboard included rather than email alone, or they want one simple paid tier instead of climbing plan ladders.',
+    rows: [
+      ['Free submissions per month', '250', '250'],
+      ['Cheapest paid plan', '$10 / month', '$12 / month'],
+      ['Submissions on that plan', '5,000', 'Higher tiers cost more'],
+      ['WhatsApp delivery', 'Yes, on Pro', 'No'],
+      ['Telegram delivery', 'Yes, on Pro', 'Yes'],
+      ['Dashboard and stored submissions', 'Yes, every plan', 'Yes'],
+      ['File uploads', 'Pro', 'Pro'],
+      ['Webhooks', 'Pro', 'Pro'],
+      ['Google Sheets', 'Pro', 'Pro'],
+      ['Team collaboration', 'Pro', 'Higher tier'],
+    ],
+    good: 'Web3Forms has been around for years, delivers a lot of email, and its free plan is genuinely generous. Its documentation is deep, and if all you need is form-to-email, it does that job well.',
+    wins: 'FormLever wins on reach and simplicity: WhatsApp delivery that Web3Forms does not offer, every advanced feature in a single $10 Pro tier, and Telegram connection without creating your own bot. If your leads are worth answering fast, the channel they arrive on matters.',
+  },
+  formspree: {
+    name: 'Formspree',
+    intro: 'Formspree is the veteran of form backends, with a big plugin ecosystem. People look for an alternative when the free plan runs out almost immediately, or when the submission counts on its paid tiers feel expensive for a busy form.',
+    rows: [
+      ['Free submissions per month', '250', '50'],
+      ['Free plan submission archive', 'Kept in your dashboard', 'Last 30 days only'],
+      ['Cheapest paid plan', '$10 / month', '$10 / month'],
+      ['Submissions on that plan', '5,000', '200'],
+      ['WhatsApp delivery', 'Yes, on Pro', 'No'],
+      ['Telegram delivery', 'Yes, on Pro', 'No'],
+      ['File uploads', 'Pro', 'Paid plans'],
+      ['Webhooks', 'Pro', 'Paid plans'],
+      ['Google Sheets', 'Pro', 'Plugin on paid plans'],
+      ['Team collaboration', 'Pro', '$20 / month tier and up'],
+    ],
+    good: 'Formspree is mature and flexible, with a rules engine and a long list of plugins, and big teams with complex routing needs may genuinely use that depth.',
+    wins: 'FormLever wins on arithmetic and speed: five times the free submissions, twenty-five times the submissions at the same $10, and delivery to WhatsApp and Telegram, where a small business actually answers. No plugin store to browse, everything is in the box.',
+  },
+};
+
+function alternativesPage({ user = null }) {
+  const cards = Object.entries(ALTERNATIVES)
+    .map(([slug, a]) => `<div class="step"><h3><a href="/alternatives/${slug}">FormLever vs ${a.name}</a></h3><p>${esc(a.intro.split('.')[0])}.</p></div>`)
+    .join('');
+  const body = `
+  <section class="hero" style="text-align:left">
+    <span class="badge">Alternatives</span>
+    <h1>Comparing form backends?<br><span class="grad">Here are the honest comparisons.</span></h1>
+    <p>We publish these comparisons with the other product's real strengths
+       included. If a competitor fits you better, the page will tell you so.</p>
+  </section>
+  <section class="steps">${cards}</section>`;
+  return layout({ title: 'Alternatives', user, body });
+}
+
+function alternativePage({ slug, user = null }) {
+  const a = ALTERNATIVES[slug];
+  if (!a) return null;
+  const rows = a.rows
+    .map(r => `<tr><td>${esc(r[0])}</td><td><strong>${esc(r[1])}</strong></td><td>${esc(r[2])}</td></tr>`)
+    .join('');
+  const body = `
+  <section class="hero" style="text-align:left">
+    <span class="badge">${esc(a.name)} alternative</span>
+    <h1>FormLever vs ${esc(a.name)}</h1>
+    <p>${esc(a.intro)}</p>
+    <div class="cta">
+      <a class="btn" href="/register">Try FormLever free</a>
+      <a class="btn ghost" href="/pricing">See pricing</a>
+    </div>
+  </section>
+  <div class="card" style="padding:0;overflow-x:auto">
+    <table style="width:100%;border-collapse:collapse;min-width:520px">
+      <thead><tr><th style="text-align:left">Feature</th><th style="text-align:left">FormLever</th><th style="text-align:left">${esc(a.name)}</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
+  </div>
+  <p class="muted small" style="margin-top:.6rem">Competitor details from their public pricing and feature pages, December 2026. Prices in USD.</p>
+  <section class="steps" style="margin-top:1.6rem">
+    <div class="step"><h3>Where ${esc(a.name)} is genuinely good</h3><p>${esc(a.good)}</p></div>
+    <div class="step"><h3>Where FormLever wins</h3><p>${esc(a.wins)}</p></div>
+    <div class="step"><h3>Switching takes minutes</h3><p>Create a free FormLever account, create a form, and change one line in your HTML: the form action URL. Your design, fields and page stay exactly as they are. Run both side by side for a week if you want to be sure.</p></div>
+  </section>`;
+  return layout({ title: `${a.name} alternative`, user, body });
+}
+
+// --- Platforms pages ---------------------------------------------------------
+
+const PLATFORMS = {
+  wordpress: {
+    name: 'WordPress',
+    title: 'Contact forms for WordPress, without another plugin',
+    intro: 'WordPress form plugins are powerful and heavy: another plugin to update, another database table, another renewal. If your site just needs a form that delivers, FormLever replaces the plugin entirely. Your form is plain HTML in your page, and submissions arrive by email and in your dashboard.',
+    steps: [
+      'Create your free FormLever account and create a form to get your access key.',
+      'In the WordPress editor, add a Custom HTML block where the form should appear (in the classic editor, use the Text view).',
+      'Paste one of our templates and replace YOUR_ACCESS_KEY with your key.',
+      'Publish, submit a test entry, and see it in your inbox and dashboard.',
+    ],
+    notes: 'This works on WordPress.com sites on plans that allow custom HTML, and on every self-hosted WordPress site. Because the form is plain HTML, it never conflicts with a theme update, and there is no form plugin left to patch. Page builders like Elementor also accept the same HTML in their HTML widget.',
+  },
+  webflow: {
+    name: 'Webflow',
+    title: 'FormLever with Webflow forms',
+    intro: 'Webflow sites are beautiful, and their native forms are fine until you need submissions somewhere other than Webflow, on a plan that keeps them, or delivered to WhatsApp. FormLever gives a Webflow site a real backend: email, dashboard storage, Telegram and WhatsApp delivery, webhooks and Sheets.',
+    steps: [
+      'Create your free FormLever account and create a form to get your access key.',
+      'In Webflow, add an Embed element where the form belongs.',
+      'Paste one of our templates, styled to match your site, and replace YOUR_ACCESS_KEY with your key.',
+      'Publish the site, submit a test entry, and confirm it in your dashboard.',
+    ],
+    notes: 'Webflow native form blocks post to Webflow itself, so the route to an external backend is an Embed element with a plain HTML form, which is exactly what our templates are. Your classes and styling stay fully yours.',
+  },
+  'static-html': {
+    name: 'Static HTML',
+    title: 'Forms for static sites, with no server at all',
+    intro: 'A static site on Netlify, Vercel, GitHub Pages or plain hosting has no backend to receive a form. That is the exact problem FormLever exists to solve: one action URL turns any static page into a working contact point, with email delivery and stored submissions.',
+    steps: [
+      'Create your free FormLever account and create a form to get your access key.',
+      'Add a form to your page with the action set to your endpoint, or copy one of our templates.',
+      'Deploy your site as you normally do. There is nothing to install on the server, because there is no server.',
+      'Submit a test entry and see it in your inbox and dashboard.',
+    ],
+    notes: 'Works with Hugo, Jekyll, Eleventy, Astro, Next.js static exports and hand-written HTML alike, and with JavaScript posts too: send JSON to the same endpoint and it is handled identically. Free covers 250 submissions a month, which most static sites never reach.',
+  },
+};
+
+function platformsPage({ user = null }) {
+  const cards = Object.entries(PLATFORMS)
+    .map(([slug, p]) => `<div class="step"><h3><a href="/platforms/${slug}">${p.name}</a></h3><p>${esc(p.intro.split('.')[0])}.</p></div>`)
+    .join('');
+  const body = `
+  <section class="hero" style="text-align:left">
+    <span class="badge">Platforms</span>
+    <h1>Works with the site<br><span class="grad">you already have.</span></h1>
+    <p>FormLever is one URL in your form's action attribute, so it works with
+       every stack. These guides cover the setups people ask about most.</p>
+  </section>
+  <section class="steps">${cards}</section>
+  <section class="card" style="margin-top:2.2rem">
+    <h2>Using something else?</h2>
+    <p class="muted">If your platform lets you paste HTML or edit a form's action, FormLever works there too: Wix custom code, Squarespace code blocks, Shopify pages, site generators and every framework. The <a href="/docs">docs</a> cover the universal setup in four steps.</p>
+    <a class="btn" href="/register" style="margin-top:.6rem">Start free</a>
+  </section>`;
+  return layout({ title: 'Platforms', user, body });
+}
+
+function platformPage({ slug, user = null }) {
+  const p = PLATFORMS[slug];
+  if (!p) return null;
+  const steps = p.steps.map((s, n) => `<p><strong>${n + 1}.</strong> ${esc(s)}</p>`).join('');
+  const body = `
+  <section class="hero" style="text-align:left">
+    <span class="badge">Platform · ${esc(p.name)}</span>
+    <h1>${esc(p.title)}</h1>
+    <p>${esc(p.intro)}</p>
+    <div class="cta">
+      <a class="btn" href="/register">Get your free access key</a>
+      <a class="btn ghost" href="/templates">Browse form templates</a>
+    </div>
+  </section>
+  <section class="card">
+    <h2>Setup, step by step</h2>
+    ${steps}
+    <p class="muted" style="margin-top:1rem">${esc(p.notes)}</p>
+  </section>`;
+  return layout({ title: `Forms for ${p.name}`, user, body });
+}
+
 module.exports = {
   esc,
   layout,
@@ -1190,6 +1576,13 @@ module.exports = {
   featuresPage,
   templatesPage,
   pricingPage,
+  docsPage,
+  integrationsPage,
+  integrationPage,
+  alternativesPage,
+  alternativePage,
+  platformsPage,
+  platformPage,
   termsPage,
   privacyPage,
   refundPage,

@@ -209,6 +209,40 @@ async function handle(req, res) {
       user: currentUser,
     }));
   }
+  if (method === 'GET' && path === '/docs') {
+    const currentUser = await auth.userFromRequest(req);
+    return send(res, 200, views.docsPage({ origin: originOf(req), user: currentUser }));
+  }
+  if (method === 'GET' && path === '/integrations') {
+    const currentUser = await auth.userFromRequest(req);
+    return send(res, 200, views.integrationsPage({ user: currentUser }));
+  }
+  const integrationMatch = path.match(/^\/integrations\/(telegram|whatsapp|google-sheets|webhooks)$/);
+  if (method === 'GET' && integrationMatch) {
+    const currentUser = await auth.userFromRequest(req);
+    const html = views.integrationPage({ slug: integrationMatch[1], user: currentUser });
+    if (html) return send(res, 200, html);
+  }
+  if (method === 'GET' && path === '/alternatives') {
+    const currentUser = await auth.userFromRequest(req);
+    return send(res, 200, views.alternativesPage({ user: currentUser }));
+  }
+  const alternativeMatch = path.match(/^\/alternatives\/(web3forms|formspree)$/);
+  if (method === 'GET' && alternativeMatch) {
+    const currentUser = await auth.userFromRequest(req);
+    const html = views.alternativePage({ slug: alternativeMatch[1], user: currentUser });
+    if (html) return send(res, 200, html);
+  }
+  if (method === 'GET' && path === '/platforms') {
+    const currentUser = await auth.userFromRequest(req);
+    return send(res, 200, views.platformsPage({ user: currentUser }));
+  }
+  const platformMatch = path.match(/^\/platforms\/(wordpress|webflow|static-html)$/);
+  if (method === 'GET' && platformMatch) {
+    const currentUser = await auth.userFromRequest(req);
+    const html = views.platformPage({ slug: platformMatch[1], user: currentUser });
+    if (html) return send(res, 200, html);
+  }
   if (method === 'GET' && path === '/terms') {
     const currentUser = await auth.userFromRequest(req);
     return send(res, 200, views.termsPage({ user: currentUser }));
